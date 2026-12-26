@@ -5,18 +5,15 @@ spring:
   application:
     name: six-degrees
   datasource:
-    url: jdbc:h2:mem:sixdegrees;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
-    driver-class-name: org.h2.Driver
-    username: sa
-    password:
+    url: "${MYSQL_URL:jdbc:mysql://127.0.0.1:3306/sixdegrees?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&sslMode=DISABLED&allowPublicKeyRetrieval=true}"
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    username: "${MYSQL_USERNAME:sixdegrees}"
+    # 仅用于本地开发的默认应用账号，生产环境请通过环境变量覆盖
+    password: "${MYSQL_PASSWORD:SixDegrees@Local2026}"
   sql:
     init:
       mode: always
-  h2:
-    console:
-      # 仅建议在 dev profile 下启用；生产环境不要开放 H2 控制台
-      enabled: false
-      path: /h2-console
+      schema-locations: classpath:schema.sql
 
 mybatis-plus:
   configuration:

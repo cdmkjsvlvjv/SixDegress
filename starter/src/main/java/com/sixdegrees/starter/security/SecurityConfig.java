@@ -3,7 +3,6 @@ package com.sixdegrees.starter.security;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.sixdegrees.starter.config.AdminProperties;
 import com.sixdegrees.starter.config.JwtProperties;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -45,20 +44,15 @@ public class SecurityConfig {
             HttpSecurity http,
             JwtAuthenticationConverter jwtAuthenticationConverter,
             RestAuthenticationEntryPoint authenticationEntryPoint,
-            RestAccessDeniedHandler accessDeniedHandler,
-            @Value("${spring.h2.console.enabled:false}") boolean h2ConsoleEnabled
+            RestAccessDeniedHandler accessDeniedHandler
     ) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .headers(headers -> headers.frameOptions().sameOrigin())
                 .authorizeHttpRequests(authorize -> {
                     authorize
                             .antMatchers("/api/auth/register", "/api/auth/login", "/error").permitAll();
-                    if (h2ConsoleEnabled) {
-                        authorize.antMatchers("/h2-console/**").permitAll();
-                    }
                     authorize
                             .antMatchers(HttpMethod.DELETE, "/api/persons/**").hasRole("ADMIN")
                             .antMatchers("/api/persons/**", "/api/auth/me").authenticated()
