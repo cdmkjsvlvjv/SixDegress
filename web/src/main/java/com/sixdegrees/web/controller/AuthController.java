@@ -4,14 +4,13 @@ import com.sixdegrees.sdk.dto.AppUserDto;
 import com.sixdegrees.sdk.request.LoginRequest;
 import com.sixdegrees.sdk.request.RegisterRequest;
 import com.sixdegrees.sdk.response.LoginResponse;
+import com.sixdegrees.sdk.result.Result;
 import com.sixdegrees.sdk.service.AppUserService;
 import com.sixdegrees.sdk.service.AuthService;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.validation.Valid;
@@ -30,18 +29,17 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    @ResponseStatus(HttpStatus.CREATED)
-    public AppUserDto register(@Valid @RequestBody RegisterRequest request) {
-        return appUserService.register(request.getUsername(), request.getPassword());
+    public Result<AppUserDto> register(@Valid @RequestBody RegisterRequest request) {
+        return Result.success(appUserService.register(request.getUsername(), request.getPassword()));
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@Valid @RequestBody LoginRequest request) {
-        return authService.login(request.getUsername(), request.getPassword());
+    public Result<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+        return Result.success(authService.login(request.getUsername(), request.getPassword()));
     }
 
     @GetMapping("/me")
-    public AppUserDto me(Principal principal) {
-        return appUserService.getByUsername(principal.getName());
+    public Result<AppUserDto> me(Principal principal) {
+        return Result.success(appUserService.getByUsername(principal.getName()));
     }
 }

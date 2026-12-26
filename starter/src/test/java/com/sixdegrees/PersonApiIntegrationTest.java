@@ -42,7 +42,7 @@ class PersonApiIntegrationTest {
     void protectedEndpointsRequireAuthentication() throws Exception {
         TestResponse listResponse = send("GET", "/api/persons", null, null);
         assertThat(listResponse.status()).isEqualTo(401);
-        assertThat(listResponse.body()).contains("message");
+        assertThat(listResponse.body()).contains("\"code\":401").contains("message");
 
         TestResponse meResponse = send("GET", "/api/auth/me", null, null);
         assertThat(meResponse.status()).isEqualTo(401);
@@ -62,8 +62,11 @@ class PersonApiIntegrationTest {
 
         TestResponse registerResponse = send(
                 "POST", "/api/auth/register", credentials, null);
-        assertThat(registerResponse.status()).isEqualTo(201);
+        assertThat(registerResponse.status()).isEqualTo(200);
         assertThat(registerResponse.body())
+                .contains("\"code\":200")
+                .contains("\"data\":")
+                .contains("\"message\":\"操作成功\"")
                 .contains("\"username\":\"" + username + "\"")
                 .contains("\"role\":\"USER\"")
                 .doesNotContain("password");
@@ -75,13 +78,17 @@ class PersonApiIntegrationTest {
         TestResponse loginResponse = send(
                 "POST", "/api/auth/login", credentials, null);
         assertThat(loginResponse.status()).isEqualTo(200);
+        assertThat(loginResponse.body()).contains("\"code\":200");
         assertThat(loginResponse.body()).contains("\"tokenType\":\"Bearer\"");
         assertThat(loginResponse.body()).doesNotContain("\"createdAt\":null");
         String userToken = extractToken(loginResponse.body());
 
         TestResponse meResponse = send("GET", "/api/auth/me", null, userToken);
         assertThat(meResponse.status()).isEqualTo(200);
-        assertThat(meResponse.body()).contains(username).contains("\"role\":\"USER\"");
+        assertThat(meResponse.body())
+                .contains("\"code\":200")
+                .contains(username)
+                .contains("\"role\":\"USER\"");
 
         TestResponse createResponse = send(
                 "POST",
@@ -89,13 +96,14 @@ class PersonApiIntegrationTest {
                 "{\"name\":\"Secure Alice\",\"bio\":\"created by a JWT user\"}",
                 userToken
         );
-        assertThat(createResponse.status()).isEqualTo(201);
-        assertThat(createResponse.body()).contains("Secure Alice");
+        assertThat(createResponse.status()).isEqualTo(200);
+        assertThat(createResponse.body()).contains("\"code\":200").contains("Secure Alice");
         long personId = extractId(createResponse.body());
 
         TestResponse getResponse = send(
                 "GET", "/api/persons/" + personId, null, userToken);
         assertThat(getResponse.status()).isEqualTo(200);
+        assertThat(getResponse.body()).contains("\"code\":200");
         assertThat(getResponse.body()).contains("created by a JWT user");
         assertThat(getResponse.body()).contains("\"createdAt\":\"");
         assertThat(getResponse.body()).doesNotContain("\"createdAt\":null");
@@ -103,7 +111,7 @@ class PersonApiIntegrationTest {
         TestResponse searchResponse = send(
                 "GET", "/api/persons?keyword=secure", null, userToken);
         assertThat(searchResponse.status()).isEqualTo(200);
-        assertThat(searchResponse.body()).contains("Secure Alice");
+        assertThat(searchResponse.body()).contains("\"code\":200").contains("Secure Alice");
 
         TestResponse invalidPersonResponse = send(
                 "POST",
@@ -112,21 +120,23 @@ class PersonApiIntegrationTest {
                 userToken
         );
         assertThat(invalidPersonResponse.status()).isEqualTo(400);
-        assertThat(invalidPersonResponse.body()).contains("name");
+        assertThat(invalidPersonResponse.body()).contains("\"code\":400").contains("name");
 
         TestResponse userDeleteResponse = send(
                 "DELETE", "/api/persons/" + personId, null, userToken);
         assertThat(userDeleteResponse.status()).isEqualTo(403);
-        assertThat(userDeleteResponse.body()).contains("权限不足");
+        assertThat(userDeleteResponse.body()).contains("\"code\":403").contains("权限不足");
 
         String adminToken = login(ADMIN_USERNAME, ADMIN_PASSWORD);
         TestResponse adminDeleteResponse = send(
                 "DELETE", "/api/persons/" + personId, null, adminToken);
-        assertThat(adminDeleteResponse.status()).isEqualTo(204);
+        assertThat(adminDeleteResponse.status()).isEqualTo(200);
+        assertThat(adminDeleteResponse.body()).contains("\"code\":200");
 
         TestResponse missingResponse = send(
                 "GET", "/api/persons/" + personId, null, adminToken);
         assertThat(missingResponse.status()).isEqualTo(404);
+        assertThat(missingResponse.body()).contains("\"code\":404");
     }
 
     @Test
@@ -148,7 +158,7 @@ class PersonApiIntegrationTest {
                 null
         );
         assertThat(badRegister.status()).isEqualTo(400);
-        assertThat(badRegister.body()).contains("username").contains("password");
+        assertThat(badRegister.body()).contains("\"code\":400").contains("username").contains("password");
     }
 
     private String login(String username, String password) throws Exception {

@@ -18,7 +18,7 @@ starter ──▶ web ──▶ service ──▶ mapper ──▶ repository
 - 数据库用户 + BCrypt 密码
 - **JWT 无状态认证**（注册、登录、当前用户）
 - 角色授权：`USER` / `ADMIN`，删除人物仅限管理员
-- 统一的 `401` / `403` JSON 响应
+- 统一的 `Result<T>` 响应格式（`code` / `data` / `message`）
 
 ## 模块职责
 
@@ -31,7 +31,7 @@ starter ──▶ web ──▶ service ──▶ mapper ──▶ repository
 | `repository` | 实体类（`Person`、`AppUser`、`Role`），通过 `@TableName`、`@TableId` 映射表结构 | 无内部模块依赖 |
 
 > `BaseMapper` 与 `LambdaQueryWrapper` 属于 **MyBatis-Plus**，不是原生 MyBatis 自带能力。原生 MyBatis 只提供 Mapper 接口、XML 映射和注解 SQL；本项目已引入 MyBatis-Plus，因此 Mapper 可以直接继承 `BaseMapper` 并使用 Lambda 条件构造器。
-| `sdk` | 服务接口（`PersonService`、`AppUserService`、`AuthService`）、业务异常、请求/响应模型、DTO（`PersonDto`、`AppUserDto`） | 无内部模块依赖 |
+| `sdk` | 服务接口（`PersonService`、`AppUserService`、`AuthService`）、业务异常、请求/响应模型、统一响应类 `Result<T>`、结果码枚举 `ResultCode`、DTO（`PersonDto`、`AppUserDto`） | 无内部模块依赖 |
 
 核心约束：`starter` 只负责启动与配置，`web` 只保留 Controller，`web` 不直接访问 Mapper 或 Repository，`service` 只保留 SDK 接口的实现类并通过 Mapper 访问数据库，`mapper` 基于 MyBatis-Plus 的 `BaseMapper` 负责数据库操作，`repository` 只保留实体类，`sdk` 不依赖 `repository`、`mapper`、`service`、`web`。
 
@@ -107,6 +107,8 @@ SixDegress/
 │     ├─ dto/
 │     │  ├─ PersonDto.java
 │     │  └─ AppUserDto.java
+│     ├─ enums/
+│     │  └─ ResultCode.java
 │     ├─ exception/
 │     │  ├─ PersonNotFoundException.java
 │     │  └─ UsernameAlreadyExistsException.java
@@ -115,8 +117,9 @@ SixDegress/
 │     │  ├─ LoginRequest.java
 │     │  └─ RegisterRequest.java
 │     ├─ response/
-│     │  ├─ LoginResponse.java
-│     │  └─ ErrorResponse.java
+│     │  └─ LoginResponse.java
+│     ├─ result/
+│     │  └─ Result.java
 │     └─ service/
 │        ├─ AppUserService.java
 │        ├─ AuthService.java
@@ -218,6 +221,43 @@ java -jar .\starter\target\six-degrees-starter-0.0.1-SNAPSHOT.jar --spring.profi
 
 > H2 控制台只适合本地开发；即使启用了 Spring Security，控制台本身也有独立的数据库登录入口，生产环境必须关闭。
 
+## 统一响应格式
+
+所有接口统一返回 SDK 中的 `com.sixdegrees.sdk.result.Result<T>`，JSON 结构为：
+
+```json
+{
+  "code": 200,
+  "data": {},
+  "message": "操作成功"
+}
+```
+
+规则：
+
+- 成功：HTTP 状态码 `200`，`code` 为 `200`，`message` 为 `操作成功`
+- 失败：HTTP 状态码与 `code` 一致，`message` 为错误信息
+- 成功有数据时，`data` 为对应对象或数组
+- 删除成功、鉴权失败、资源不存在等场景，`data` 为 `{}`
+- 参数校验失败时，`data` 为字段错误映射，`message` 为 `请求参数校验失败`
+
+`Result` 位于 `sdk` 模块的 `result` 包，Controller 负责包装成功响应，`GlobalExceptionHandler` 和 Spring Security 的认证/鉴权处理器负责包装错误响应。
+
+结果码定义在 `sdk` 模块的 `enums` 包中，对应 `com.sixdegrees.sdk.enums.ResultCode`。由于 `enum` 是 Java 关键字，不能用作包名，因此文件夹命名为 `enums`：
+
+| 枚举值 | code | 默认 message |
+| --- | --- | --- |
+| `SUCCESS` | 200 | 操作成功 |
+| `BAD_REQUEST` | 400 | 请求参数错误 |
+| `UNAUTHORIZED` | 401 | 未认证或令牌无效，请先登录 |
+| `FORBIDDEN` | 403 | 权限不足 |
+| `NOT_FOUND` | 404 | 资源不存在 |
+| `METHOD_NOT_ALLOWED` | 405 | 请求方法不支持 |
+| `CONFLICT` | 409 | 数据冲突 |
+| `INTERNAL_ERROR` | 500 | 服务器内部错误 |
+
+特殊业务场景可以沿用同一枚举的状态码，并通过 `Result.error(resultCode, message, data)` 覆盖为更具体的提示信息。
+
 ## 认证接口
 
 ### 注册
@@ -249,24 +289,28 @@ $login = Invoke-RestMethod -Method Post `
   -ContentType "application/json" `
   -Body $loginBody
 
-$headers = @{ Authorization = "Bearer $($login.token)" }
+$headers = @{ Authorization = "Bearer $($login.data.token)" }
 ```
 
 登录响应结构：
 
 ```json
 {
-  "token": "eyJhbGciOiJIUzI1NiJ9...",
-  "tokenType": "Bearer",
-  "expiresIn": 7200,
-  "expiresAt": "2026-12-26T08:00:00Z",
-  "user": {
-    "id": 2,
-    "username": "alice",
-    "role": "USER",
-    "enabled": true,
-    "createdAt": "2026-12-26T06:00:00Z"
-  }
+  "code": 200,
+  "data": {
+    "token": "eyJhbGciOiJIUzI1NiJ9...",
+    "tokenType": "Bearer",
+    "expiresIn": 7200,
+    "expiresAt": "2026-12-26T08:00:00Z",
+    "user": {
+      "id": 2,
+      "username": "alice",
+      "role": "USER",
+      "enabled": true,
+      "createdAt": "2026-12-26T06:00:00Z"
+    }
+  },
+  "message": "操作成功"
 }
 ```
 
@@ -282,8 +326,8 @@ Invoke-RestMethod -Uri "http://localhost:8080/api/auth/me" -Headers $headers
 | --- | --- | --- | --- | --- |
 | GET | `/api/persons` | 查询列表，可用 `?keyword=` 按名称模糊搜索 | 已登录 | 200 |
 | GET | `/api/persons/{id}` | 查询单条 | 已登录 | 200 |
-| POST | `/api/persons` | 新建人物 | 已登录 | 201 |
-| DELETE | `/api/persons/{id}` | 删除人物 | `ADMIN` | 204 |
+| POST | `/api/persons` | 新建人物 | 已登录 | 200 |
+| DELETE | `/api/persons/{id}` | 删除人物 | `ADMIN` | 200 |
 
 普通用户调用示例：
 
@@ -297,7 +341,7 @@ $person = Invoke-RestMethod -Method Post `
   -Body $personBody
 
 Invoke-RestMethod -Uri "http://localhost:8080/api/persons" -Headers $headers
-Invoke-RestMethod -Uri "http://localhost:8080/api/persons/$($person.id)" -Headers $headers
+Invoke-RestMethod -Uri "http://localhost:8080/api/persons/$($person.data.id)" -Headers $headers
 ```
 
 请求体字段：
@@ -315,46 +359,45 @@ $adminLogin = Invoke-RestMethod -Method Post `
   -Body $adminBody
 
 Invoke-RestMethod -Method Delete `
-  -Uri "http://localhost:8080/api/persons/$($person.id)" `
-  -Headers @{ Authorization = "Bearer $($adminLogin.token)" }
+  -Uri "http://localhost:8080/api/persons/$($person.data.id)" `
+  -Headers @{ Authorization = "Bearer $($adminLogin.data.token)" }
 ```
 
 ## 错误响应
 
-校验失败返回 `400`：
+校验失败返回 HTTP `400`、`code = 400`：
 
 ```json
 {
-  "message": "请求参数校验失败",
-  "errors": {
+  "code": 400,
+  "data": {
     "name": "name 不能为空"
-  }
+  },
+  "message": "请求参数校验失败"
 }
 ```
 
-未认证或令牌无效返回 `401`：
+未认证或令牌无效返回 HTTP `401`、`code = 401`：
 
 ```json
 {
-  "message": "未认证或令牌无效，请先登录",
-  "errors": {}
+  "code": 401,
+  "data": {},
+  "message": "未认证或令牌无效，请先登录"
 }
 ```
 
-权限不足返回 `403`：
+权限不足返回 HTTP `403`、`code = 403`：
 
 ```json
 {
-  "message": "权限不足",
-  "errors": {}
+  "code": 403,
+  "data": {},
+  "message": "权限不足"
 }
 ```
 
-其他常见状态码：
-
-- 用户名重复：`409`
-- 人物不存在：`404`
-- 登录用户名或密码错误：`401`
+用户名重复返回 HTTP `409`、`code = 409`；人物不存在返回 HTTP `404`、`code = 404`；登录用户名或密码错误返回 HTTP `401`、`code = 401`。错误响应同样使用 `Result` 结构。
 
 ## 安全配置
 
