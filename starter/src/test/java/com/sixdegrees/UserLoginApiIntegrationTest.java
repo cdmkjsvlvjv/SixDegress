@@ -24,43 +24,31 @@ import static org.assertj.core.api.Assertions.assertThat;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "app.security.jwt.secret=test-only-jwt-secret-for-six-degrees-integration-tests-2026",
-                "app.security.jwt.expiration=30m",
-                "app.security.bootstrap-admin.enabled=true",
-                "app.security.bootstrap-admin.username=admin",
-                "app.security.bootstrap-admin.password=TestAdmin123!"
+                "app.security.jwt.expiration=30m"
         }
 )
-class PersonApiIntegrationTest {
+class UserLoginApiIntegrationTest {
 
-    private static final Pattern ID_PATTERN = Pattern.compile("\"id\"\\s*:\\s*(\\d+)");
     private static final Pattern TOKEN_PATTERN = Pattern.compile("\"token\"\\s*:\\s*\"([^\"]+)\"");
-    private static final String ADMIN_USERNAME = "admin";
-    private static final String ADMIN_PASSWORD = "TestAdmin123!";
+    private static final String PASSWORD = "StrongPass123!";
 
     @Value("${local.server.port}")
     private int port;
 
     @Test
     void protectedEndpointsRequireAuthentication() throws Exception {
-        TestResponse listResponse = send("GET", "/api/persons", null, null);
-        assertThat(listResponse.status()).isEqualTo(401);
-        assertThat(listResponse.body()).contains("\"code\":401").contains("message");
-
         TestResponse meResponse = send("GET", "/api/auth/me", null, null);
         assertThat(meResponse.status()).isEqualTo(401);
+        assertThat(meResponse.body()).contains("\"code\":401").contains("message");
 
-        TestResponse deleteResponse = send("DELETE", "/api/persons/1", null, null);
-        assertThat(deleteResponse.status()).isEqualTo(401);
-
-        TestResponse invalidTokenResponse = send("GET", "/api/persons", null, "not.a.jwt");
+        TestResponse invalidTokenResponse = send("GET", "/api/auth/me", null, "not.a.jwt");
         assertThat(invalidTokenResponse.status()).isEqualTo(401);
     }
 
     @Test
-    void registeredUserCanReadAndCreateButOnlyAdminCanDelete() throws Exception {
-        String username = "user_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
-        String password = "StrongPass123!";
-        String credentials = credentialsJson(username, password);
+    void registeredUserCanLoginAndReadCurrentUser() throws Exception {
+        String userId = "user_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        String credentials = credentialsJson(userId, PASSWORD);
 
         TestResponse registerResponse = send(
                 "POST", "/api/auth/register", credentials, null);
@@ -69,76 +57,31 @@ class PersonApiIntegrationTest {
                 .contains("\"code\":200")
                 .contains("\"data\":")
                 .contains("\"message\":\"操作成功\"")
-                .contains("\"username\":\"" + username + "\"")
-                .contains("\"role\":\"USER\"")
+                .contains("\"userId\":\"" + userId + "\"")
+                .contains("\"deleted\":1")
                 .doesNotContain("password");
 
         TestResponse duplicateResponse = send(
                 "POST", "/api/auth/register", credentials, null);
         assertThat(duplicateResponse.status()).isEqualTo(409);
+        assertThat(duplicateResponse.body()).contains("\"code\":409");
 
         TestResponse loginResponse = send(
                 "POST", "/api/auth/login", credentials, null);
         assertThat(loginResponse.status()).isEqualTo(200);
         assertThat(loginResponse.body()).contains("\"code\":200");
         assertThat(loginResponse.body()).contains("\"tokenType\":\"Bearer\"");
-        assertThat(loginResponse.body()).doesNotContain("\"createdAt\":null");
-        String userToken = extractToken(loginResponse.body());
+        assertThat(loginResponse.body()).contains("\"createTime\":\"");
+        assertThat(loginResponse.body()).doesNotContain("\"createTime\":null");
+        String token = extractToken(loginResponse.body());
 
-        TestResponse meResponse = send("GET", "/api/auth/me", null, userToken);
+        TestResponse meResponse = send("GET", "/api/auth/me", null, token);
         assertThat(meResponse.status()).isEqualTo(200);
         assertThat(meResponse.body())
                 .contains("\"code\":200")
-                .contains(username)
-                .contains("\"role\":\"USER\"");
-
-        TestResponse createResponse = send(
-                "POST",
-                "/api/persons",
-                "{\"name\":\"Secure Alice\",\"bio\":\"created by a JWT user\"}",
-                userToken
-        );
-        assertThat(createResponse.status()).isEqualTo(200);
-        assertThat(createResponse.body()).contains("\"code\":200").contains("Secure Alice");
-        long personId = extractId(createResponse.body());
-
-        TestResponse getResponse = send(
-                "GET", "/api/persons/" + personId, null, userToken);
-        assertThat(getResponse.status()).isEqualTo(200);
-        assertThat(getResponse.body()).contains("\"code\":200");
-        assertThat(getResponse.body()).contains("created by a JWT user");
-        assertThat(getResponse.body()).contains("\"createdAt\":\"");
-        assertThat(getResponse.body()).doesNotContain("\"createdAt\":null");
-
-        TestResponse searchResponse = send(
-                "GET", "/api/persons?keyword=secure", null, userToken);
-        assertThat(searchResponse.status()).isEqualTo(200);
-        assertThat(searchResponse.body()).contains("\"code\":200").contains("Secure Alice");
-
-        TestResponse invalidPersonResponse = send(
-                "POST",
-                "/api/persons",
-                "{\"name\":\"   \",\"bio\":\"invalid\"}",
-                userToken
-        );
-        assertThat(invalidPersonResponse.status()).isEqualTo(400);
-        assertThat(invalidPersonResponse.body()).contains("\"code\":400").contains("name");
-
-        TestResponse userDeleteResponse = send(
-                "DELETE", "/api/persons/" + personId, null, userToken);
-        assertThat(userDeleteResponse.status()).isEqualTo(403);
-        assertThat(userDeleteResponse.body()).contains("\"code\":403").contains("权限不足");
-
-        String adminToken = login(ADMIN_USERNAME, ADMIN_PASSWORD);
-        TestResponse adminDeleteResponse = send(
-                "DELETE", "/api/persons/" + personId, null, adminToken);
-        assertThat(adminDeleteResponse.status()).isEqualTo(200);
-        assertThat(adminDeleteResponse.body()).contains("\"code\":200");
-
-        TestResponse missingResponse = send(
-                "GET", "/api/persons/" + personId, null, adminToken);
-        assertThat(missingResponse.status()).isEqualTo(404);
-        assertThat(missingResponse.body()).contains("\"code\":404");
+                .contains("\"userId\":\"" + userId + "\"")
+                .contains("\"deleted\":1")
+                .doesNotContain("password");
     }
 
     @Test
@@ -146,32 +89,37 @@ class PersonApiIntegrationTest {
         TestResponse badLogin = send(
                 "POST",
                 "/api/auth/login",
-                credentialsJson(ADMIN_USERNAME, "WrongPassword123!"),
+                credentialsJson("missing_user", "WrongPassword123!"),
                 null
         );
         // Java 8 HttpURLConnection does not expose the chunked error body of a 401 response,
         // so the body content is verified by other error-response tests; here we assert the status.
         assertThat(badLogin.status()).isEqualTo(401);
 
+        String longUserId = repeat('a', 33);
         TestResponse badRegister = send(
                 "POST",
                 "/api/auth/register",
-                credentialsJson("ab", "123"),
+                credentialsJson(longUserId, "123"),
                 null
         );
         assertThat(badRegister.status()).isEqualTo(400);
-        assertThat(badRegister.body()).contains("\"code\":400").contains("username").contains("password");
+        assertThat(badRegister.body())
+                .contains("\"code\":400")
+                .contains("userId")
+                .contains("password");
     }
 
-    private String login(String username, String password) throws Exception {
-        TestResponse response = send(
-                "POST", "/api/auth/login", credentialsJson(username, password), null);
-        assertThat(response.status()).isEqualTo(200);
-        return extractToken(response.body());
+    private String credentialsJson(String userId, String password) {
+        return "{\"userId\":\"" + userId + "\",\"password\":\"" + password + "\"}";
     }
 
-    private String credentialsJson(String username, String password) {
-        return "{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}";
+    private String repeat(char value, int count) {
+        StringBuilder builder = new StringBuilder(count);
+        for (int i = 0; i < count; i++) {
+            builder.append(value);
+        }
+        return builder.toString();
     }
 
     private TestResponse send(
@@ -223,12 +171,6 @@ class PersonApiIntegrationTest {
             }
         }
         return body.toString();
-    }
-
-    private long extractId(String responseBody) {
-        Matcher matcher = ID_PATTERN.matcher(responseBody);
-        assertThat(matcher.find()).as("response should contain an id: %s", responseBody).isTrue();
-        return Long.parseLong(matcher.group(1));
     }
 
     private String extractToken(String responseBody) {

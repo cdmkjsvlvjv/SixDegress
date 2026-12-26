@@ -23,7 +23,7 @@
         </dependency>
         <dependency>
             <groupId>com.sixdegrees</groupId>
-            <artifactId>six-degrees-mapper</artifactId>
+            <artifactId>six-degrees-entity</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>

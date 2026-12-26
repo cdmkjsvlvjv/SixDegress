@@ -1,0 +1,12 @@
+package com.sixdegrees.repository;
+
+import com.sixdegrees.entity.UserLogin;
+
+public interface UserLoginRepository {
+
+    boolean existsByUserId(String userId);
+
+    UserLogin findActiveByUserId(String userId);
+
+    void insert(UserLogin userLogin);
+}

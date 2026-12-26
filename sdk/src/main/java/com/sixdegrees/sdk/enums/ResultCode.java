@@ -1,5 +1,10 @@
 package com.sixdegrees.sdk.enums;
 
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
+
+@Getter
+@RequiredArgsConstructor
 public enum ResultCode {
 
     SUCCESS(200, "操作成功"),
@@ -13,19 +18,6 @@ public enum ResultCode {
 
     private final int code;
     private final String message;
-
-    ResultCode(int code, String message) {
-        this.code = code;
-        this.message = message;
-    }
-
-    public int getCode() {
-        return code;
-    }
-
-    public String getMessage() {
-        return message;
-    }
 
     public static ResultCode fromCode(int code) {
         for (ResultCode resultCode : values()) {

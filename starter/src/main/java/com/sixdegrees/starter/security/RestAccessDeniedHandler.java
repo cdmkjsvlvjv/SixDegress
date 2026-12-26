@@ -3,6 +3,7 @@ package com.sixdegrees.starter.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixdegrees.sdk.enums.ResultCode;
 import com.sixdegrees.sdk.result.Result;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
@@ -17,13 +18,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 @Component
+@RequiredArgsConstructor
 public class RestAccessDeniedHandler implements AccessDeniedHandler {
 
     private final ObjectMapper objectMapper;
-
-    public RestAccessDeniedHandler(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
-    }
 
     @Override
     public void handle(

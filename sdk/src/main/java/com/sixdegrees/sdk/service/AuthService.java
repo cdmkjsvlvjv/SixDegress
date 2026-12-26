@@ -4,5 +4,5 @@ import com.sixdegrees.sdk.response.LoginResponse;
 
 public interface AuthService {
 
-    LoginResponse login(String username, String password);
+    LoginResponse login(String userId, String password);
 }

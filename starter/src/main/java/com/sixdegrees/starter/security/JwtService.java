@@ -1,7 +1,7 @@
 package com.sixdegrees.starter.security;
 
 import com.sixdegrees.starter.config.JwtProperties;
-import org.springframework.security.core.GrantedAuthority;
+import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -12,35 +12,23 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.stream.Collectors;
 
 @Service
+@RequiredArgsConstructor
 public class JwtService {
 
     private final JwtEncoder jwtEncoder;
     private final JwtProperties properties;
 
-    public JwtService(JwtEncoder jwtEncoder, JwtProperties properties) {
-        this.jwtEncoder = jwtEncoder;
-        this.properties = properties;
-    }
-
     public IssuedToken issue(UserDetails userDetails) {
         Instant issuedAt = Instant.now();
         Instant expiresAt = issuedAt.plus(properties.getExpiration());
-
-        List<String> roles = userDetails.getAuthorities().stream()
-                .map(GrantedAuthority::getAuthority)
-                .distinct()
-                .collect(Collectors.toList());
 
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(properties.getIssuer())
                 .issuedAt(issuedAt)
                 .expiresAt(expiresAt)
                 .subject(userDetails.getUsername())
-                .claim("roles", roles)
                 .build();
 
         JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();

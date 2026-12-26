@@ -1,7 +1,9 @@
 package com.sixdegrees.sdk.result;
 
 import com.sixdegrees.sdk.enums.ResultCode;
+import lombok.Getter;
 
+@Getter
 public class Result<T> {
 
     private final int code;
@@ -44,17 +46,5 @@ public class Result<T> {
                 data,
                 message
         );
-    }
-
-    public int getCode() {
-        return code;
-    }
-
-    public T getData() {
-        return data;
-    }
-
-    public String getMessage() {
-        return message;
     }
 }

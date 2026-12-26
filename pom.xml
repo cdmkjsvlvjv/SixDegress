@@ -20,8 +20,9 @@
     <description>Six Degrees - Spring Boot layered multi-module project</description>
 
     <modules>
-        <module>repository</module>
+        <module>entity</module>
         <module>mapper</module>
+        <module>repository</module>
         <module>sdk</module>
         <module>service</module>
         <module>web</module>
@@ -34,4 +35,12 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+    </dependencies>
 </project>

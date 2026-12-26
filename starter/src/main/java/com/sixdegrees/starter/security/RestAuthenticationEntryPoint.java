@@ -3,6 +3,7 @@ package com.sixdegrees.starter.security;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sixdegrees.sdk.enums.ResultCode;
 import com.sixdegrees.sdk.result.Result;
+import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.AuthenticationException;
@@ -17,13 +18,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 @Component
+@RequiredArgsConstructor
 public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
     private final ObjectMapper objectMapper;
-
-    public RestAuthenticationEntryPoint(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
-    }
 
     @Override
     public void commence(

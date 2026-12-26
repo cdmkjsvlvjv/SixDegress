@@ -1,18 +1,11 @@
-CREATE TABLE IF NOT EXISTS persons (
+CREATE TABLE IF NOT EXISTS tb_user_login (
     id BIGINT NOT NULL AUTO_INCREMENT,
-    name VARCHAR(100) NOT NULL,
-    bio VARCHAR(500) NULL,
-    created_at DATETIME(6) NOT NULL,
-    PRIMARY KEY (id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-
-CREATE TABLE IF NOT EXISTS app_users (
-    id BIGINT NOT NULL AUTO_INCREMENT,
-    username VARCHAR(50) NOT NULL,
-    password_hash VARCHAR(100) NOT NULL,
-    role VARCHAR(20) NOT NULL,
-    enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    created_at DATETIME(6) NOT NULL,
+    user_id VARCHAR(32) NOT NULL,
+    password VARCHAR(64) NOT NULL,
+    deleted TINYINT NOT NULL DEFAULT 1,
+    create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
-    CONSTRAINT uk_app_users_username UNIQUE (username)
+    UNIQUE KEY uk_tb_user_login_user_id (user_id),
+    KEY idx_tb_user_login_deleted (deleted)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

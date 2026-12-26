@@ -5,7 +5,7 @@ spring:
   application:
     name: six-degrees
   datasource:
-    url: "${MYSQL_URL:jdbc:mysql://127.0.0.1:3306/sixdegrees?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&sslMode=DISABLED&allowPublicKeyRetrieval=true}"
+    url: "${MYSQL_URL:jdbc:mysql://127.0.0.1:3306/six_degress?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&sslMode=DISABLED&allowPublicKeyRetrieval=true}"
     driver-class-name: com.mysql.cj.jdbc.Driver
     username: "${MYSQL_USERNAME:sixdegrees}"
     # 仅用于本地开发的默认应用账号，生产环境请通过环境变量覆盖
@@ -26,7 +26,3 @@ app:
       secret: ${APP_JWT_SECRET:six-degrees-local-dev-secret-change-me-2026-01}
       expiration: 2h
       issuer: six-degrees
-    bootstrap-admin:
-      enabled: ${APP_BOOTSTRAP_ADMIN_ENABLED:true}
-      username: ${APP_BOOTSTRAP_ADMIN_USERNAME:admin}
-      password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:Admin@123456}

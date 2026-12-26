@@ -1,8 +1,7 @@
 package com.sixdegrees.starter.web;
 
 import com.sixdegrees.sdk.enums.ResultCode;
-import com.sixdegrees.sdk.exception.PersonNotFoundException;
-import com.sixdegrees.sdk.exception.UsernameAlreadyExistsException;
+import com.sixdegrees.sdk.exception.UserAlreadyExistsException;
 import com.sixdegrees.sdk.result.Result;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.AuthenticationException;
@@ -17,16 +16,6 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
-
-    @ExceptionHandler(PersonNotFoundException.class)
-    @ResponseStatus(HttpStatus.NOT_FOUND)
-    public Result<Map<String, Object>> handleNotFound(PersonNotFoundException exception) {
-        return Result.error(
-                ResultCode.NOT_FOUND,
-                exception.getMessage(),
-                Collections.<String, Object>emptyMap()
-        );
-    }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
@@ -47,9 +36,9 @@ public class GlobalExceptionHandler {
         );
     }
 
-    @ExceptionHandler(UsernameAlreadyExistsException.class)
+    @ExceptionHandler(UserAlreadyExistsException.class)
     @ResponseStatus(HttpStatus.CONFLICT)
-    public Result<Map<String, Object>> handleUsernameConflict(UsernameAlreadyExistsException exception) {
+    public Result<Map<String, Object>> handleUserConflict(UserAlreadyExistsException exception) {
         return Result.error(
                 ResultCode.CONFLICT,
                 exception.getMessage(),
@@ -62,7 +51,7 @@ public class GlobalExceptionHandler {
     public Result<Map<String, Object>> handleAuthentication(AuthenticationException exception) {
         return Result.error(
                 ResultCode.UNAUTHORIZED,
-                "用户名或密码错误",
+                "用户ID或密码错误",
                 Collections.<String, Object>emptyMap()
         );
     }

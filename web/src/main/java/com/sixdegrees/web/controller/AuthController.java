@@ -1,12 +1,13 @@
 package com.sixdegrees.web.controller;
 
-import com.sixdegrees.sdk.dto.AppUserDto;
+import com.sixdegrees.sdk.dto.UserLoginDto;
 import com.sixdegrees.sdk.request.LoginRequest;
 import com.sixdegrees.sdk.request.RegisterRequest;
 import com.sixdegrees.sdk.response.LoginResponse;
 import com.sixdegrees.sdk.result.Result;
-import com.sixdegrees.sdk.service.AppUserService;
 import com.sixdegrees.sdk.service.AuthService;
+import com.sixdegrees.sdk.service.UserLoginService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -18,28 +19,24 @@ import java.security.Principal;
 
 @RestController
 @RequestMapping("/api/auth")
+@RequiredArgsConstructor
 public class AuthController {
 
     private final AuthService authService;
-    private final AppUserService appUserService;
-
-    public AuthController(AuthService authService, AppUserService appUserService) {
-        this.authService = authService;
-        this.appUserService = appUserService;
-    }
+    private final UserLoginService userLoginService;
 
     @PostMapping("/register")
-    public Result<AppUserDto> register(@Valid @RequestBody RegisterRequest request) {
-        return Result.success(appUserService.register(request.getUsername(), request.getPassword()));
+    public Result<UserLoginDto> register(@Valid @RequestBody RegisterRequest request) {
+        return Result.success(userLoginService.register(request.getUserId(), request.getPassword()));
     }
 
     @PostMapping("/login")
     public Result<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
-        return Result.success(authService.login(request.getUsername(), request.getPassword()));
+        return Result.success(authService.login(request.getUserId(), request.getPassword()));
     }
 
     @GetMapping("/me")
-    public Result<AppUserDto> me(Principal principal) {
-        return Result.success(appUserService.getByUsername(principal.getName()));
+    public Result<UserLoginDto> me(Principal principal) {
+        return Result.success(userLoginService.getByUserId(principal.getName()));
     }
 }

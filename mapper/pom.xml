@@ -18,7 +18,7 @@
     <dependencies>
         <dependency>
             <groupId>com.sixdegrees</groupId>
-            <artifactId>six-degrees-repository</artifactId>
+            <artifactId>six-degrees-entity</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
