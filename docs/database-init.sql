@@ -2,7 +2,7 @@
 -- Six Degrees 数据库初始化脚本
 -- 适用数据库：MySQL 8.x（本地验证版本 8.4.13）
 -- 说明：
---   1. 本脚本只包含用户、文件、交易、评论、标签五个模块的 10 张新表。
+--   1. 本脚本包含用户、文件、交易、评论、标签五个模块的 11 张表。
 --   2. 当前 Java 运行代码只接入 tb_user_login，starter 的 schema.sql 也只初始化该表。
 --   3. 所有表统一包含 create_time、update_time 时间字段。
 --   4. 表结构、字段类型和索引用法在 docs/er-diagram.md 中说明。
@@ -103,6 +103,19 @@ CREATE TABLE IF NOT EXISTS tb_file_info (
         FOREIGN KEY (owner_id) REFERENCES tb_user_login (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='文件信息表';
+
+-- 文件删除快照表：删除文件前先写入 file_id 与 file_url，再删除 tb_file_info、tb_file_basic 记录。
+-- 不建指向 tb_file_basic 的外键（原文件记录随后会被删除）；file_id 唯一，防止同一文件重复写入快照。
+CREATE TABLE IF NOT EXISTS tb_file_delete (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '删除记录ID',
+    file_id BIGINT NOT NULL COMMENT '被删除文件ID（原 tb_file_basic.file_id）',
+    file_url VARCHAR(512) NOT NULL COMMENT '被删除文件的物理存储引用（删除瞬间的快照）',
+    create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+    update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_tb_file_delete_file_id (file_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='文件删除快照表';
 
 -- ------------------------------------------------------------
 -- 三、交易系统

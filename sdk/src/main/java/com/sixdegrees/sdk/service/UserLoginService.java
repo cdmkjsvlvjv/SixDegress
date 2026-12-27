@@ -7,4 +7,6 @@ public interface UserLoginService {
     UserLoginDto register(String userId, String password);
 
     UserLoginDto getByUserId(String userId);
+
+    UserLoginDto changePassword(String currentUserId, String requestUserId, String newPassword);
 }

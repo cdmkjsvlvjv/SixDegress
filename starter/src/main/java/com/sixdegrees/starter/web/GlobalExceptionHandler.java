@@ -1,14 +1,18 @@
 package com.sixdegrees.starter.web;
 
 import com.sixdegrees.sdk.enums.ResultCode;
+import com.sixdegrees.sdk.exception.ForbiddenException;
 import com.sixdegrees.sdk.exception.UserAlreadyExistsException;
 import com.sixdegrees.sdk.result.Result;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -52,6 +56,36 @@ public class GlobalExceptionHandler {
         return Result.error(
                 ResultCode.UNAUTHORIZED,
                 "用户ID或密码错误",
+                Collections.<String, Object>emptyMap()
+        );
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    @ResponseStatus(HttpStatus.FORBIDDEN)
+    public Result<Map<String, Object>> handleForbidden(ForbiddenException exception) {
+        return Result.error(
+                ResultCode.FORBIDDEN,
+                exception.getMessage(),
+                Collections.<String, Object>emptyMap()
+        );
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Result<Map<String, Object>> handleMaxUploadSize(MaxUploadSizeExceededException exception) {
+        return Result.error(
+                ResultCode.BAD_REQUEST,
+                "上传文件大小超出限制",
+                Collections.<String, Object>emptyMap()
+        );
+    }
+
+    @ExceptionHandler({MissingServletRequestPartException.class, MissingServletRequestParameterException.class})
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Result<Map<String, Object>> handleMissingRequestParameter(Exception exception) {
+        return Result.error(
+                ResultCode.BAD_REQUEST,
+                "缺少必要的请求参数",
                 Collections.<String, Object>emptyMap()
         );
     }

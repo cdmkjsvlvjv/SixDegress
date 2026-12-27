@@ -9,4 +9,6 @@ public interface UserLoginRepository {
     UserLogin findActiveByUserId(String userId);
 
     void insert(UserLogin userLogin);
+
+    int updatePasswordByUserId(String userId, String password);
 }

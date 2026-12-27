@@ -42,7 +42,12 @@ public class SecurityConfig {
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
-                        .antMatchers("/api/auth/register", "/api/auth/login", "/error").permitAll()
+                        .antMatchers(
+                                "/api/auth/register",
+                                "/api/auth/login",
+                                "/error",
+                                "/uploads/**"
+                        ).permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(authenticationEntryPoint)

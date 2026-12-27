@@ -3,6 +3,7 @@ package com.sixdegrees.service;
 import com.sixdegrees.entity.UserLogin;
 import com.sixdegrees.repository.UserLoginRepository;
 import com.sixdegrees.sdk.dto.UserLoginDto;
+import com.sixdegrees.sdk.exception.ForbiddenException;
 import com.sixdegrees.sdk.exception.UserAlreadyExistsException;
 import com.sixdegrees.sdk.service.UserLoginService;
 import lombok.RequiredArgsConstructor;
@@ -58,6 +59,37 @@ public class UserLoginServiceImpl implements UserLoginService {
             throw new UsernameNotFoundException("用户不存在：" + normalizedUserId);
         }
         return toDto(userLogin);
+    }
+
+    @Override
+    @Transactional
+    public UserLoginDto changePassword(String currentUserId, String requestUserId, String newPassword) {
+        String tokenUserId = normalizeUserId(currentUserId);
+        String submittedUserId = normalizeUserId(requestUserId);
+
+        if (!tokenUserId.equals(submittedUserId)) {
+            throw new ForbiddenException("userId 与当前登录用户不一致");
+        }
+        validatePassword(newPassword);
+
+        UserLogin userLogin = userLoginRepository.findActiveByUserId(tokenUserId);
+        if (userLogin == null) {
+            throw new IllegalArgumentException("用户不存在：" + tokenUserId);
+        }
+
+        int affectedRows = userLoginRepository.updatePasswordByUserId(
+                tokenUserId,
+                passwordEncoder.encode(newPassword)
+        );
+        if (affectedRows == 0) {
+            throw new IllegalArgumentException("用户不存在：" + tokenUserId);
+        }
+
+        UserLogin updatedUserLogin = userLoginRepository.findActiveByUserId(tokenUserId);
+        if (updatedUserLogin == null) {
+            throw new IllegalStateException("修改密码后用户不存在：" + tokenUserId);
+        }
+        return toDto(updatedUserLogin);
     }
 
     private UserLoginDto toDto(UserLogin userLogin) {

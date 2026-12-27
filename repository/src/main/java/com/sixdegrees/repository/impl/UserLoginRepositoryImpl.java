@@ -7,6 +7,8 @@ import com.sixdegrees.repository.UserLoginRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+
 @Repository
 @RequiredArgsConstructor
 public class UserLoginRepositoryImpl implements UserLoginRepository {
@@ -33,5 +35,17 @@ public class UserLoginRepositoryImpl implements UserLoginRepository {
     @Override
     public void insert(UserLogin userLogin) {
         userLoginMapper.insert(userLogin);
+    }
+
+    @Override
+    public int updatePasswordByUserId(String userId, String password) {
+        return userLoginMapper.update(
+                null,
+                Wrappers.<UserLogin>lambdaUpdate()
+                        .set(UserLogin::getPassword, password)
+                        .set(UserLogin::getUpdateTime, Instant.now())
+                        .eq(UserLogin::getUserId, userId)
+                        .eq(UserLogin::getDeleted, UserLogin.ACTIVE)
+        );
     }
 }

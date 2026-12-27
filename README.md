@@ -439,7 +439,11 @@ SixDegress/
 
 - 完整初始化 SQL：[docs/database-init.sql](docs/database-init.sql)
 - ER 图：[docs/er-diagram.md](docs/er-diagram.md)
-- 前端接口文档：[docs/frontend-api.md](docs/frontend-api.md)
+- 完整接口文档：[docs/api.md](docs/api.md)
+- 前端改造方案：[docs/frontend-refactor-plan.md](docs/frontend-refactor-plan.md)
+- 文件系统设计文档：[design/file-system-design.md](design/file-system-design.md)
+- 交易系统设计文档：[design/transaction-design.md](design/transaction-design.md)
+- 评论系统设计文档：[design/comment-design.md](design/comment-design.md)
 
 ## 安全与生产建议
 
