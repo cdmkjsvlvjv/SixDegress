@@ -5,10 +5,12 @@
 - 初始化 SQL：[database-init.sql](database-init.sql)
 - 数据库：MySQL 8.x
 - 数据库名：`six_degress`
-- 图示范围：本次需求中的 10 张表
+- 图示范围：初始化 SQL 中的 11 张表
 - 所有表均包含 `create_time`、`update_time` 时间字段
 
 ![Six Degrees 数据库 ER 图](er-diagram.png)
+
+> 图中 `tb_file_delete` 是文件删除快照表，不对 `tb_file_basic` 建外键，因此没有关系连线；说明见下文“无外键的文件删除快照表”。
 
 ## 实体关系图（Mermaid 源）
 
@@ -67,6 +69,14 @@ erDiagram
         BIGINT owner_id "所有者ID"
         TINYINT permission "0公开 1好友 2自己"
         DECIMAL file_price "文件价格"
+        DATETIME create_time "创建时间"
+        DATETIME update_time "更新时间"
+    }
+
+    tb_file_delete {
+        BIGINT id PK "删除记录ID"
+        BIGINT file_id UK "被删除文件ID（快照，无外键）"
+        VARCHAR file_url "删除时的物理存储引用快照"
         DATETIME create_time "创建时间"
         DATETIME update_time "更新时间"
     }
@@ -155,6 +165,15 @@ erDiagram
 | `tb_comment_info` | `tb_reply_info` | `id` → `comment_id` | 1 : 0..* | 评论下的回复 |
 | `tb_reply_info` | `tb_reply_info` | `reply_id` → `replied_id` | 0..1 : 0..* | 回复可以引用另一条回复，形成回复树 |
 
+### 无外键的文件删除快照表
+
+`tb_file_delete` 是文件删除前写入的快照表，不与 `tb_file_basic` 建立外键，也不在上面的关系图中连线：
+
+- 文件删除流程会先把 `file_id` 与 `file_url` 写入 `tb_file_delete`，随后物理删除 `tb_file_info`、`tb_file_basic` 中的对应记录；
+- 因为原文件记录随后不存在，`tb_file_delete.file_id` 不设置指向 `tb_file_basic` 的外键；
+- `file_id` 上的唯一索引 `uk_tb_file_delete_file_id` 用于防止同一文件重复写入删除快照；
+- 删除快照保存的是删除瞬间的数据，不是数据库外键关系；文件记录被删除后，`tb_file_delete` 记录仍然保留。
+
 ## 建表时的类型和处理说明
 
 为使 SQL 能在 MySQL 8 直接执行，并结合项目已有 MyBatis-Plus 实体风格，对原始设计做了以下规范化处理。
@@ -180,10 +199,11 @@ erDiagram
 | 好友关系的联合索引 | 普通联合索引 | `UNIQUE (user_id, friend_id)` | 防止同一对好友被重复写入 |
 | 文件标签的联合索引 | 两个普通索引 | `UNIQUE (file_id, tag_id)` + 单独 `tag_id` 索引 | 防止同一文件重复绑定同一标签，并保证外键查询性能 |
 | 用户信息、文件信息的关联字段 | 外键 | 外键 + 唯一索引 | 明确为 1 : 0..1 关系，防止一个登录账号对应多条用户信息 |
+| 文件删除快照表 | 后续新增 | 独立表 `tb_file_delete`，`file_id` 唯一，不建指向 `tb_file_basic` 的外键 | 保存被删除文件的 `file_id`、`file_url` 快照；原文件记录随后被物理删除，不能再用外键引用 |
 
 ## 时间字段约定
 
-所有 10 张表均包含以下时间字段：
+所有 11 张表均包含以下时间字段：
 
 ```sql
 create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
@@ -217,9 +237,9 @@ update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 ## 需要确认的设计问题
 
 1. **交易账单缺少用户维度**
-   - 目前 `tb_transaction_info` 只有 `file_id`、价格和收益字段，没有买家 ID、卖家 ID 或交易时间。
+   - 目前 SQL 中的 `tb_transaction_info` 只有 `file_id`、价格和收益字段，以及 `create_time`/`update_time`；没有买家 ID、卖家 ID（交易时间可由 `create_time` 表示）。
    - `user_profit` 的归属对象不明确，无法仅凭当前字段判断收益应归属于文件所有者还是其他用户。
-   - 当前 SQL 未擅自增加字段，建议后续补充买家和卖家关联。
+   - 当前 SQL 未擅自增加字段；交易相关设计文档已提出新增买家、卖家等字段，但尚未同步到 `database-init.sql`，本 ER 图以当前 SQL 为准。
 
 2. **`tb_reply_info.replied_id` 的语义**
    - 当前按自引用处理：`replied_id` 指向 `tb_reply_info.reply_id`，表示回复某条已有回复。
