@@ -2,8 +2,8 @@
 -- Six Degrees 数据库初始化脚本
 -- 适用数据库：MySQL 8.x（本地验证版本 8.4.13）
 -- 说明：
---   1. 本脚本包含用户、文件、交易、评论、标签五个模块的 11 张表。
---   2. 当前 Java 运行代码只接入 tb_user_login，starter 的 schema.sql 也只初始化该表。
+--   1. 本脚本包含用户、文件、交易、帖子、评论、标签六个模块的 13 张表。
+--   2. 当前 Java 业务层只实现用户认证和用户资料；帖子、文件相关实体、Mapper、Repository 和表结构保留，帖子 Service/Controller 已移除。
 --   3. 所有表统一包含 create_time、update_time 时间字段。
 --   4. 表结构、字段类型和索引用法在 docs/er-diagram.md 中说明。
 -- ============================================================
@@ -139,27 +139,66 @@ CREATE TABLE IF NOT EXISTS tb_transaction_info (
   COMMENT='交易账单';
 
 -- ------------------------------------------------------------
--- 四、评论系统
+-- 四、帖子系统
+-- ------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS tb_post_info (
+    post_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '帖子ID',
+    poster_id BIGINT NOT NULL COMMENT '发帖人ID，关联 tb_user_login.id',
+    description VARCHAR(512) NULL COMMENT '帖子描述',
+    deleted TINYINT NOT NULL DEFAULT 1 COMMENT '是否删除：0-删除，1-未删除',
+    create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '发帖时间（创建时间）',
+    update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
+    PRIMARY KEY (post_id),
+    KEY idx_tb_post_info_poster_id (poster_id),
+    KEY idx_tb_post_info_deleted (deleted),
+    CONSTRAINT fk_tb_post_info_poster_login
+        FOREIGN KEY (poster_id) REFERENCES tb_user_login (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='帖子表';
+
+-- 帖子与文件为多对多关系：同一文件可以出现在多个帖子中，同一帖子中同一文件只能出现一次。
+-- 帖子逻辑删除不会删除本表记录；file_id 上的外键会继续阻止对应文件被物理删除。
+CREATE TABLE IF NOT EXISTS tb_post_file (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+    post_id BIGINT NOT NULL COMMENT '帖子ID，关联 tb_post_info.post_id',
+    file_id BIGINT NOT NULL COMMENT '文件ID，关联 tb_file_basic.file_id',
+    file_order INT UNSIGNED NOT NULL COMMENT '文件顺序（同一帖子内从 1 开始）',
+    create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+    update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_tb_post_file_post_file (post_id, file_id),
+    UNIQUE KEY uk_tb_post_file_post_order (post_id, file_order),
+    KEY idx_tb_post_file_file_id (file_id),
+    CONSTRAINT fk_tb_post_file_post_info
+        FOREIGN KEY (post_id) REFERENCES tb_post_info (post_id),
+    CONSTRAINT fk_tb_post_file_file_basic
+        FOREIGN KEY (file_id) REFERENCES tb_file_basic (file_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='帖子文件关联表';
+
+-- ------------------------------------------------------------
+-- 五、评论系统
 -- ------------------------------------------------------------
 
 CREATE TABLE IF NOT EXISTS tb_comment_info (
     id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',
-    file_id BIGINT NOT NULL COMMENT '文件ID，关联 tb_file_basic.file_id',
+    post_id BIGINT NOT NULL COMMENT '帖子ID，关联 tb_post_info.post_id',
     commenter_user_id BIGINT NOT NULL COMMENT '评论人ID，关联 tb_user_login.id',
     comment TEXT NOT NULL COMMENT '评论内容',
     deleted TINYINT NOT NULL DEFAULT 1 COMMENT '是否删除：0-删除，1-未删除',
     create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
     update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
     PRIMARY KEY (id),
-    KEY idx_tb_comment_info_file_id (file_id),
+    KEY idx_tb_comment_info_post_id (post_id),
     KEY idx_tb_comment_info_commenter_user_id (commenter_user_id),
     KEY idx_tb_comment_info_deleted (deleted),
-    CONSTRAINT fk_tb_comment_info_file_basic
-        FOREIGN KEY (file_id) REFERENCES tb_file_basic (file_id),
+    CONSTRAINT fk_tb_comment_info_post_info
+        FOREIGN KEY (post_id) REFERENCES tb_post_info (post_id),
     CONSTRAINT fk_tb_comment_info_commenter_login
         FOREIGN KEY (commenter_user_id) REFERENCES tb_user_login (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
-  COMMENT='文件评论表';
+  COMMENT='帖子评论表';
 
 CREATE TABLE IF NOT EXISTS tb_reply_info (
     reply_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '主键ID',

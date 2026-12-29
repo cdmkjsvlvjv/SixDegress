@@ -728,7 +728,7 @@ app:
 ### 10.2 数据库变更
 
 - 在 `docs/database-init.sql` 的 `tb_transaction_info` 中增加 `buyer_id`、`seller_id`、`uk_tb_transaction_info_buyer_file`、买卖双方时间索引和外键。
-- 同步 `starter/src/main/resources/schema.sql` 和 `schema-test.sql`；当前运行时 `schema.sql` 尚未包含文件/交易表，接入时需要一并补齐。
+- 同步 `starter/src/main/resources/schema.sql` 和 `schema-test.sql`；当前运行时 `schema.sql` 已包含文件、帖子相关表，但尚未包含交易表，接入交易模块时需要一并补齐。
 - 更新 `docs/er-diagram.md`，把交易表的买家、卖家关系和唯一约束补充进去。
 - 如果已有历史交易数据，先确定 `buyer_id`/`seller_id` 的补齐方案，再执行 `NOT NULL` 约束。
 - 现有 `tb_transaction_info` 没有交易状态字段；本设计只插入成功交易，不新增状态。未来退款/第三方支付需要另行扩展。

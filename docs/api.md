@@ -547,7 +547,7 @@ Authorization: Bearer <token>
 
 - 请求参数里的数字 `userId` 必须与当前 Token 对应用户的主键一致，否则返回 `403`。
 - 支持的图片格式：JPEG、PNG、GIF、WEBP；服务端会同时校验 MIME 类型和文件头（魔数），不符合时返回 `400`。
-- 文件大小限制：单文件最大 `5MB`，整个 multipart 请求最大 `6MB`（`spring.servlet.multipart.max-file-size` / `max-request-size`）。
+- 头像接口单文件最大 `5MB`（Controller 显式校验）；Spring multipart 全局配置为单文件 `200MB`、单次请求 `210MB`。
 - 图片保存到 `{app.upload.dir}/avatars/`（默认 `uploads/avatars/`），文件名为去掉连字符的 UUID 加扩展名（`jpg`、`png`、`gif`、`webp`）。
 - 返回的 `userProfile` 是**相对路径**，格式为 `/uploads/avatars/<文件名>`，前端展示时需要拼接后端地址或通过代理访问。
 - 当前用户没有 `tb_user_info` 记录时，会先创建默认资料再写入头像：`userName` 为数字 `userId` 的字符串形式、`userGender = 2`（神秘性别）、`userSignature = 伟大无需多言`、`money = 0`。
@@ -593,7 +593,8 @@ Authorization: Bearer <token>
 | `图片文件不能为空` | 上传的 `image` 内容为 0 字节 |
 | `仅支持 JPEG、PNG、GIF、WEBP 格式的图片` | `image` 的 `Content-Type` 不在白名单内或缺失 |
 | `图片文件内容与格式不匹配` | 文件内容与声明的图片格式不符（文件头校验失败） |
-| `上传文件大小超出限制` | 单文件超过 5MB 或整个请求超过 6MB |
+| `头像图片大小不能超过 5MB` | 头像图片超过 5MB 的显式校验 |
+| `上传文件大小超出限制` | 请求超过 multipart 全局上限（当前单文件 200MB、请求 210MB） |
 
 错误响应示例：
 
@@ -974,14 +975,14 @@ async function changePassword(userId, newPassword, token) {
 ## 10. 实现说明与已知限制
 
 - `getUserInfo` 在资料记录不存在时会自动创建默认资料，因此该 GET 请求可能产生一次数据写入。
-- 当前没有修改 `money` 的接口，也没有交易、评论、标签、文件等其他业务接口；相关表结构见 `docs/database-init.sql`，但尚未暴露 API。
+- 当前没有修改 `money` 的接口，也没有交易、评论、标签、文件、帖子等其他业务接口；帖子相关的数据库设计和实体、Mapper、Repository 代码仍保留，但帖子 Service 层和 Controller 已移除，当前不提供帖子 HTTP 接口。相关表结构见 `docs/database-init.sql`。
 - 没有角色和管理员权限区分，所有登录用户权限相同。
 - 没有退出登录、刷新 Token 或撤销 Token 的服务端接口；退出登录只需前端清除本地 Token。
 - 修改密码不会使旧 JWT 立即失效，旧 Token 在过期前仍可通过签名校验。
 - 头像保存在本地磁盘，不删除旧文件，多实例部署时文件不共享；后续需要接入对象存储和旧文件清理。
 - `/uploads/**` 无需登录即可访问。
 - 后端未配置 CORS，跨域访问需要通过代理解决。
-- 请求体 JSON 解析失败、缺少请求体、404、405 和未预期异常没有专门的 `Result` 处理，可能返回 Spring Boot 默认错误结构。
+- 请求体 JSON 解析失败、缺少请求体、404、405 和其它未被显式处理的异常没有专门的 `Result` 处理，可能返回 Spring Boot 默认错误结构；`IllegalStateException` 已统一转换为 `500 Result`。
 
 ## 11. 代码对照
 

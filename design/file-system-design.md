@@ -1,13 +1,14 @@
 # Six Degrees 文件系统设计文档
 
-- 文档版本：v1.6（设计稿，按评审意见修订）
-- 修订说明：确认全局 HASH 去重、异步收尾与 `2-上传失败` 状态、接口命名；删除方案改为新增 `tb_file_delete` 快照表后物理删除文件表记录；补充视频播放票据、Range 流式播放和文件下载接口，访问票据机制统一支持播放/下载两种用途；付费文件改为浏览/在线播放免费、购买不是播放前置条件（下载需要购买）；补充评论系统设计链接，并注明评论/回复逻辑删除仍会阻塞文件删除
+- 文档版本：v2.0（设计稿，按评审意见修订；帖子 Service/Controller 已移除）
+- 修订说明：确认全局 HASH 去重、异步收尾与 `2-上传失败` 状态、接口命名；删除方案改为新增 `tb_file_delete` 快照表后物理删除文件表记录；补充视频播放票据、Range 流式播放和文件下载接口，访问票据机制统一支持播放/下载两种用途；付费文件改为浏览/在线播放免费、购买不是播放前置条件（下载需要购买）；补充评论系统设计链接；补充帖子系统设计链接，在文件删除引用检查中加入 `tb_post_file`，并注明帖子逻辑删除后关联行仍会阻塞文件删除；评论改为关联帖子（`tb_comment_info.post_id`），不再通过 `file_id` 引用文件，文件删除引用检查中移除 `tb_comment_info` 及评论阻塞说明；帖子附件上传的 Service 层和 Controller 已移除，文件表结构与设计文档保留，完整文件系统的异步收尾、删除、搜索、播放和下载接口尚未实现
 - 技术基线：Java 8 / Spring Boot 2.7.18 / MyBatis-Plus 3.5.7 / MySQL 8 / Spring Security + JWT
 - 相关表：[tb_file_basic、tb_file_info](../docs/database-init.sql)；本设计新增 `tb_file_delete`
 - 现有接口文档：[docs/api.md](../docs/api.md)
 - 现有数据库设计：[docs/er-diagram.md](../docs/er-diagram.md)
 - 交易系统设计：[transaction-design.md](transaction-design.md)
 - 评论系统设计：[comment-design.md](comment-design.md)
+- 帖子系统设计：[post-design.md](post-design.md)
 
 ## 1. 概述
 
@@ -45,6 +46,7 @@
 - 视频转码、HLS/DASH 自适应流；本版只播放浏览器原生支持的视频容器
 - 充值、第三方支付、退款等交易系统自身功能；交易接口、余额结算和购买校验规则见 [transaction-design.md](transaction-design.md)
 - 评论、回复、标签接口；评论/回复接口设计见 [comment-design.md](comment-design.md)
+- 帖子、帖子文件关联接口；帖子模块设计见 [post-design.md](post-design.md)
 - 好友管理接口（“仅好友可见”依赖已有的 `tb_user_friend` 表）
 - 管理员后台、内容审核、病毒扫描
 
@@ -67,10 +69,10 @@
 
 ### 1.4 与现有项目的关系
 
-- `docs/database-init.sql` 已经定义 `tb_file_basic`、`tb_file_info`，但当前 Java 代码只接入了 `tb_user_login`、`tb_user_info`。
+- `docs/database-init.sql` 已经定义 `tb_file_basic`、`tb_file_info`；当前 Java 代码只实现用户认证和用户资料业务接口，帖子/文件相关的实体、Mapper、Repository 仍保留，但帖子 Service/Controller 已移除，完整文件模块接口尚未实现。
 - 文件模块不再使用逻辑删除。删除文件时先把 `id`、`file_id`、`file_url` 快照写入新增的 `tb_file_delete`（`create_time`、`update_time` 由数据库自动维护），再物理删除 `tb_file_info` 和 `tb_file_basic` 中的记录；`tb_file_basic.deleted` 字段不再参与文件业务，建议在实施时从建表语句中移除。
 - 现有 `tb_file_basic` 只有 `0-上传中`、`1-上传完成` 两种状态。本设计建议增加 `2-上传失败`，原因见 [第 5.2 节](#52-枚举设计)。
-- 现有文件表尚未加入运行时 `schema.sql`，实施时需要同步补充，并加入 `tb_file_delete`。
+- 运行时 `schema.sql` 保留 `tb_file_basic`、`tb_file_info` 和帖子相关表结构；文件相关的 Service/Controller 已移除，完整文件模块的 `tb_file_delete` 和本文其余文件接口尚未实现。
 
 ## 2. 原始设计的规范化
 
@@ -109,7 +111,7 @@
 | 上传流程 | 请求线程完成校验、暂存、HASH、去重和建记录；提交事务后异步收尾；接口立即返回 `fileStatus = 0` |
 | 上传状态 | 保留 `0-上传中`、`1-上传完成`，新增 `2-上传失败` |
 | 删除 | 先写入 `tb_file_delete` 删除快照（`id`、`file_id`、`file_url`，时间字段由数据库自动维护），再物理删除 `tb_file_info` 和 `tb_file_basic` 记录；仅所有者可删除 |
-| 删除与引用 | 如果文件已被交易、评论或标签引用，保留现有外键并拒绝删除（409）；这些模块的后续策略见第 13 节 |
+| 删除与引用 | 如果文件已被交易、标签或帖子引用，保留现有外键并拒绝删除（409）；这些模块的后续策略见第 13 节 |
 | 编辑 | 全量更新 `fileName`、`description`、`permission`、`filePrice`，只允许编辑自己且已上传完成的文件，文件二进制内容不可编辑 |
 | 搜索 | 无参数返回当前用户可见且已完成的最近 10 个文件；按权限过滤；传入 `ownerId = 当前用户` 时进入“我的文件”模式，可查看上传中/失败状态 |
 | 存储 | 文件保存到独立于 `/uploads/**` 的私有存储目录，接口不返回物理路径和 HASH |
@@ -191,14 +193,16 @@ flowchart LR
 | `tb_file_delete`（新增） | 文件删除快照 | `id`、`file_id`、`file_url`、`create_time`、`update_time` |
 | `tb_user_login` | 所有者用户 | `id`，被 `tb_file_info.owner_id` 引用 |
 | `tb_user_friend` | “仅好友可见”判定 | `user_id`、`friend_id` |
+| `tb_post_file` | 帖子文件关联（引用保护） | `id`、`post_id`、`file_id`、`file_order`；`post_id`、`file_id` 外键 |
 
 关系约定：
 
 - 一个文件对应一条 `tb_file_basic` 和一条 `tb_file_info`，通过 `file_id` 一对一关联；对外统一使用 `fileId`。
 - 文件所有者只保存在 `tb_file_info.owner_id`，`tb_file_basic` 本身没有所有者字段。
 - 文件模块使用物理删除：删除时先把 `tb_file_basic.file_url` 与 `file_id` 写入 `tb_file_delete`，再删除 `tb_file_info`、`tb_file_basic` 记录。删除后文件表里没有该记录，因此 `tb_file_info` 不需要 `deleted` 字段，`tb_file_basic.deleted` 也不再参与文件业务。
-- `tb_transaction_info`、`tb_comment_info`、`tb_file_tag` 都通过外键引用 `tb_file_basic.file_id`。物理删除文件记录前必须检查这些引用；本设计当前选择“存在引用则拒绝删除”，不删除或修改交易、评论、标签记录，也不移除它们的外键。
-- `tb_comment_info`/`tb_reply_info` 由评论系统使用逻辑删除（`deleted = 0` 表示删除，`1` 表示未删除，见 [comment-design.md](comment-design.md)）。逻辑删除后评论行仍留在 `tb_comment_info` 中，当前文件删除引用检查仍会把它们视为引用并返回 `409`；文件删除不会级联删除评论或回复。
+- `tb_transaction_info`、`tb_file_tag`、`tb_post_file` 都通过外键引用 `tb_file_basic.file_id`。物理删除文件记录前必须检查这些引用；本设计当前选择“存在引用则拒绝删除”，不删除或修改交易、标签、帖子关联记录，也不移除它们的外键。
+- `tb_comment_info` 已改为通过 `post_id` 关联帖子（见 [comment-design.md](comment-design.md)），不再引用 `tb_file_basic.file_id`，因此文件删除的引用检查不包含评论或回复；评论的保留与清除由帖子、评论模块负责。
+- `tb_post_info` 由帖子系统使用逻辑删除（`deleted = 0` 表示删除，`1` 表示未删除，见 [post-design.md](post-design.md)）。逻辑删除后帖子行仍留在 `tb_post_info` 中，`tb_post_file` 的关联行也不会删除，当前文件删除引用检查仍会把关联行视为引用并返回 `409`；文件删除不会级联删除帖子或关联记录。
 - `tb_file_delete` 不对 `tb_file_basic` 建外键（因为 `tb_file_basic` 的记录随后会被删除），只保存删除瞬间的 `file_id`、`file_url` 快照。
 
 ### 5.2 枚举设计
@@ -273,7 +277,7 @@ CREATE TABLE IF NOT EXISTS tb_file_delete (
 | `create_time` | `DATETIME(6)` | 创建时间，插入时由数据库默认值填充 |
 | `update_time` | `DATETIME(6)` | 最后更新时间，插入时填充，记录被更新时由数据库自动更新 |
 
-- 这里确认的“引用”是文件在存储层的引用 `file_url`，不是交易、评论、标签表的外键引用。表在需求的 `id`、`file_id`、`file_url` 三个字段基础上，按项目现有表约定增加 `create_time`、`update_time`；如后续需要删除人、清理状态等信息，再评审增加。
+- 这里确认的“引用”是文件在存储层的引用 `file_url`，不是交易、标签、帖子关联表的外键引用。表在需求的 `id`、`file_id`、`file_url` 三个字段基础上，按项目现有表约定增加 `create_time`、`update_time`；如后续需要删除人、清理状态等信息，再评审增加。
 - `tb_file_delete` 不建指向 `tb_file_basic` 的外键，因为快照写入后 `tb_file_basic` 的记录就会被删除。
 - `file_url` 不唯一；不同文件理论上可能有不同 UUID 路径，即使内容相同也会生成不同的存储引用。
 - `file_id` 唯一：`tb_file_basic.file_id` 自增且不复用，同一个原文件只应产生一条删除快照。
@@ -281,7 +285,7 @@ CREATE TABLE IF NOT EXISTS tb_file_delete (
 #### 5.4.2 删除步骤与一致性
 
 1. 在事务中按 `file_id` 查询 `tb_file_basic JOIN tb_file_info`，校验文件存在、所有者为当前用户。
-2. 检查引用表：如果 `tb_transaction_info`、`tb_comment_info`、`tb_file_tag` 中存在该 `file_id`，则不能删除，抛出 409。现有外键也会阻止物理删除，应用层先检查以返回明确提示。
+2. 检查引用表：如果 `tb_transaction_info`、`tb_file_tag`、`tb_post_file` 中存在该 `file_id`，则不能删除，抛出 409。现有外键也会阻止物理删除，应用层先检查以返回明确提示。
 3. 从 `tb_file_basic` 读取 `file_url`，向 `tb_file_delete` 插入一条 `(file_id, file_url)` 快照。
 4. 删除 `tb_file_info` 中对应记录（它是 `tb_file_basic` 的子表，必须先删）。
 5. 删除 `tb_file_basic` 中对应记录。此时 `file_hash` 不再占用唯一索引，相同内容可以重新上传。
@@ -290,7 +294,7 @@ CREATE TABLE IF NOT EXISTS tb_file_delete (
 一致性要点：
 
 - 快照写入和两个文件表删除必须在同一个事务中；任意一步失败都回滚，不会出现“文件记录已删但没有快照”或“有快照但文件记录还在”的半完成状态。
-- 如果在应用层检查引用之后、真正删除之前有并发请求新增了交易/评论/标签，数据库外键会阻止删除；捕获完整性异常后回滚事务并返回 409 即可。
+- 如果在应用层检查引用之后、真正删除之前有并发请求新增了交易/标签/帖子关联，数据库外键会阻止删除；捕获完整性异常后回滚事务并返回 409 即可。
 - 删除 `上传中` 的文件时，收尾任务可能仍在运行；收尾任务更新或读取不到文件记录时应清理自己产生的暂存/最终文件，不能把已删除文件重新标记为完成，详见第 8.3 节。
 - 删除只负责移除文件表和释放 HASH；物理文件清理异步执行，`tb_file_delete` 记录当前保留，不随文件表删除而删除。
 
@@ -304,16 +308,16 @@ CREATE TABLE IF NOT EXISTS tb_file_delete (
 
 #### 5.4.4 与现有表和外键的关系
 
-- `tb_transaction_info`、`tb_comment_info`、`tb_file_tag` 继续保留对 `tb_file_basic.file_id` 的外键；本次不修改它们的外键，也不级联删除交易、评论、标签。
-- 因此当前版本只允许删除**没有任何交易/评论/标签引用**的文件；有引用时返回 409。后续如果希望删除有引用的文件，需要由交易/评论/标签模块先明确数据归档或保留策略，再调整外键或删除表结构。
+- `tb_transaction_info`、`tb_file_tag`、`tb_post_file` 继续保留对 `tb_file_basic.file_id` 的外键；本次不修改它们的外键，也不级联删除交易、标签、帖子关联。
+- 因此当前版本只允许删除**没有任何交易/标签/帖子引用**的文件；有引用时返回 409。后续如果希望删除有引用的文件，需要由交易/标签/帖子模块先明确数据归档或保留策略，再调整外键或删除表结构。
 - `tb_file_basic.deleted` 在文件模块中不再使用。建议在实施时从 `tb_file_basic` 建表语句中删除该列和 `idx_tb_file_basic_deleted` 索引；若暂不改列，则文件模块不再读写它，不能再用它判断文件是否存在。
 
 #### 5.4.5 实施时需要同步修改
 
 - [docs/database-init.sql](../docs/database-init.sql)：新增 `tb_file_delete`；`tb_file_basic` 删除 `deleted` 列及索引；`file_status` 注释增加 `2-上传失败`；保留 `uk_tb_file_basic_file_hash`。
-- 若文件表加入运行时初始化，`starter/src/main/resources/schema.sql` 和 `starter/src/test/resources/schema-test.sql` 同步加入三张文件表（`tb_file_basic`、`tb_file_info`、`tb_file_delete`）。
+- 当前 `starter/src/main/resources/schema.sql` 和 `starter/src/test/resources/schema-test.sql` 已包含 `tb_file_basic`、`tb_file_info`；实现本设计的删除能力时再加入 `tb_file_delete`。
 - `docs/er-diagram.md` 同步补充 `tb_file_delete` 并移除文件表的逻辑删除说明。
-- 运行时 `schema.sql` 目前只包含用户相关表，需要补充上述文件表；建表顺序为先 `tb_file_basic`、再 `tb_file_info`，`tb_file_delete` 无外键依赖。
+- 运行时 `schema.sql` 已包含 `tb_file_basic`、`tb_file_info` 及帖子相关表；本设计需要的 `tb_file_delete` 等尚未加入。建表顺序为先 `tb_file_basic`、再 `tb_file_info`，`tb_file_delete` 无外键依赖。
 
 ### 5.5 索引建议
 
@@ -486,7 +490,7 @@ sequenceDiagram
    - 如果只有 `file_status = 2` 的上传失败记录，进入第 6 步事务时先归档删除该失败记录；
    - 如果没有相同 HASH 记录，正常插入新记录。
 6. 在一个本地事务中处理去重并插入 `tb_file_basic` 和 `tb_file_info`：
-   - 若第 5 步发现失败记录：检查其是否存在交易/评论/标签引用，写入 `tb_file_delete` 快照（`file_id`、`file_url`，`create_time`/`update_time` 使用默认值），再删除旧 `tb_file_info`、旧 `tb_file_basic`；
+   - 若第 5 步发现失败记录：检查其是否存在交易/标签/帖子引用，写入 `tb_file_delete` 快照（`file_id`、`file_url`，`create_time`/`update_time` 使用默认值），再删除旧 `tb_file_info`、旧 `tb_file_basic`；
    - 插入新 `tb_file_basic`：`file_url` 写入最终相对路径，`file_status = 0`，`file_size = actualSize`，`file_hash = sha256`；
    - 插入新 `tb_file_info`：`file_id`、`file_name`、`description`、`owner_id = 当前用户 id`、`permission`、`file_price`，浏览量/下载量使用默认值 0；
    - `tb_file_basic.file_hash` 的唯一索引是并发去重的最终保障。如果插入或归档时抛出 `DuplicateKeyException` / `DataIntegrityViolationException`，回滚事务、删除暂存文件，并转换为 409；旧失败记录若已回滚则保持原状。
@@ -587,12 +591,12 @@ Authorization: Bearer <token>
 - 先按 `file_id` 查询 `tb_file_basic JOIN tb_file_info`：
   - 不存在（包括已经被物理删除）：返回 `404`；
   - 所有者不是当前用户：返回 `403`。
-- 删除前检查引用表 `tb_transaction_info`、`tb_comment_info`、`tb_file_tag`：只要存在该 `file_id` 的记录，就返回 `409`，不删除任何数据。原因是这些表当前有指向 `tb_file_basic.file_id` 的外键，且本次删除表设计只保存 `file_id`、`file_url` 及时间快照，不承接交易、评论、标签的历史。评论/回复采用逻辑删除，因此 `tb_comment_info` 中 `deleted = 0` 的已删除评论同样阻止文件删除。
+- 删除前检查引用表 `tb_transaction_info`、`tb_file_tag`、`tb_post_file`：只要存在该 `file_id` 的记录，就返回 `409`，不删除任何数据。原因是这些表当前有指向 `tb_file_basic.file_id` 的外键，且本次删除表设计只保存 `file_id`、`file_url` 及时间快照，不承接交易、标签、帖子关联的历史。帖子采用逻辑删除，已逻辑删除帖子对应的 `tb_post_file` 关联行同样阻止文件删除；评论已改为关联帖子，不参与文件删除引用检查。
 - 引用检查通过后，在**同一个事务**中执行：
   1. 从 `tb_file_basic` 读取当前记录的 `file_url`，向 `tb_file_delete` 插入一条 `(file_id, file_url)` 快照（`id` 自增）；
   2. 删除 `tb_file_info` 中对应记录；
   3. 删除 `tb_file_basic` 中对应记录。
-  任意一步失败都回滚，删除快照不会残留；如果在引用检查后、删除前有并发请求新增了交易/评论/标签，数据库外键会阻止删除，捕获完整性异常后回滚并返回 409。
+  任意一步失败都回滚，删除快照不会残留；如果在引用检查后、删除前有并发请求新增了交易/标签/帖子关联，数据库外键会阻止删除，捕获完整性异常后回滚并返回 409。
 - 删除对 `file_status = 0/1/2` 均可用：
   - `0-上传中`：相当于取消上传。收尾任务随后更新时会发现文件记录已不存在，不再把状态改成 `1`，并负责清理自己产生的暂存/最终文件；
   - `1-上传完成`：文件和元数据记录被物理删除，之后的搜索、编辑、删除都查不到；
@@ -622,7 +626,7 @@ Authorization: Bearer <token>
 | `401` | `未认证或令牌无效，请先登录` | 未携带或携带无效 Token |
 | `403` | `无权操作该文件` | 文件存在但所有者不是当前用户 |
 | `404` | `文件不存在` | `fileId` 不存在（含已经物理删除） |
-| `409` | `文件存在交易、评论或标签引用，无法删除` | 交易/评论/标签表中存在该 `file_id` 的记录 |
+| `409` | `文件存在交易、标签或帖子引用，无法删除` | 交易/标签/帖子关联表中存在该 `file_id` 的记录 |
 | `409` | `文件状态已变化，请刷新后重试` | 并发删除导致快照唯一键冲突或条件删除影响 0 行 |
 | `500` | `操作失败，请稍后重试` | 数据库更新失败 |
 
@@ -1270,7 +1274,7 @@ window.location.href = result.data.downloadUrl
 | 编辑与收尾并发 | 编辑只允许 `file_status = 1`；文件仍在 `0` 时返回 409，避免和收尾并发修改 |
 | 两个请求同时编辑同一文件 | 没有版本号字段，按后提交者覆盖处理（last-write-wins）；若后续需要乐观锁，再增加版本字段 |
 | 删除与编辑并发 | 两者都在校验后使用条件更新/条件删除；删除后编辑查不到文件记录返回 404，编辑后删除正常删除文件 |
-| 删除时并发新增交易/评论/标签 | 应用层先检查引用；如果引用在检查后新增，数据库外键会阻止删除，捕获完整性异常后回滚事务并返回 409 |
+| 删除时并发新增交易/标签/帖子关联 | 应用层先检查引用；如果引用在检查后新增，数据库外键会阻止删除，捕获完整性异常后回滚事务并返回 409 |
 | 进程在插入后、收尾前崩溃 | 记录停留在 `0-上传中`；定时回收任务按超时阈值（默认 10 分钟）将超时记录标记为 `2-上传失败`，并清理孤儿最终文件。失败记录占用 `file_hash`，用户重传相同内容时自动归档删除 |
 | 数据库插入成功但异步任务提交失败 | 记录停留在 `0`；使用 `CallerRunsPolicy` 让任务尽量在提交线程执行，进程退出等极端情况由回收任务兜底 |
 | 收尾时磁盘已满或移动失败 | 条件更新为 `2-上传失败`，清理暂存文件并记录日志；失败记录不展示为已完成，可在重试或删除时释放 HASH |
@@ -1453,7 +1457,7 @@ app:
 | 上传-事务 | `tb_file_info` 插入失败时 `tb_file_basic` 回滚；失败记录归档删除与新记录插入在同一事务；回滚后不提交异步任务；暂存清理 |
 | 删除-事务 | 快照写入失败、`tb_file_info` 删除失败或 `tb_file_basic` 删除失败时整体回滚，删除表不产生残留记录；条件删除影响 0 行时的处理 |
 | 删除 | 所有者删除成功；非所有者 403；不存在/已删除 404；各状态下删除；`tb_file_delete` 写入正确快照（`id` 自增、`file_id`、`file_url` 原值、`create_time`/`update_time` 自动维护）；`tb_file_info`、`tb_file_basic` 物理删除；删除后搜索不可见且可重新上传相同内容；重复删除 404 |
-| 删除-引用 | `tb_transaction_info`、`tb_comment_info`、`tb_file_tag` 任一存在引用时返回 409，删除表不产生记录，`tb_file_basic`/`tb_file_info` 不变；评论/回复逻辑删除后的 `tb_comment_info` 行仍视为引用 |
+| 删除-引用 | `tb_transaction_info`、`tb_file_tag`、`tb_post_file` 任一存在引用时返回 409，删除表不产生记录，`tb_file_basic`/`tb_file_info` 不变；帖子逻辑删除后的 `tb_post_file` 行仍视为引用；评论不再引用文件，评论记录不影响文件删除 |
 | 编辑 | 所有者编辑四个字段；非所有者 403；上传中/失败 409；已被物理删除的文件 404；文件二进制/HASH/URL/所有者不可变；未知字段不生效；全量更新语义 |
 | 搜索-默认 | 无参数返回最近 10 个已完成可见文件；按 `create_time DESC, file_id DESC` 排序；没有数据返回空列表 |
 | 搜索-分页 | 默认 10；`pageSize` 上限 50；越界参数返回 400 |
@@ -1473,7 +1477,7 @@ app:
 - 使用 MockMvc 或等价方式覆盖原有四个接口及 `playTicket`/`downloadTicket` 的 HTTP 行为、统一 `Result` 结构、HTTP 状态码与 `code` 一致；播放/下载流接口单独验证二进制响应和 Range 头。
 - 上传：未认证 401；`userId` 不一致 403；缺失 `file` 400；超限 400（测试 profile 使用更小的 multipart/业务上限）；重复 409；成功后查询“我的文件”能看到 `fileStatus`，等待收尾后变为 1；失败记录重试后旧删除快照存在、新记录创建。
 - 删除：携带 JSON 的 `DELETE` 请求；非所有者 403；已删除 404；未认证 401；成功删除后 `tb_file_delete` 有快照且文件表记录不存在。
-- 删除引用保护：交易/评论/标签存在引用时 409；无引用时删除成功。
+- 删除引用保护：交易/标签/帖子关联存在引用时 409；无引用时删除成功；评论记录不触发引用保护。
 - 编辑：JSON 编辑成功返回最新信息；multipart 请求 415；上传中 409；未知字段不改变只读字段；删除后 404。
 - 搜索：空请求体、`{}`、筛选组合、默认 10 条、可见性矩阵；删除后的文件不再出现。
 - 播放：`playTicket` 需要有效 JWT；`play` 请求不携带 `Authorization`，用返回的 `playUrl` 访问；验证 `200`/`206`/`416`、`Content-Type`、`Content-Range`、`Accept-Ranges`；验证错误票据、过期票据、`fileId` 不匹配、非视频格式、付费文件可见未购买可播放、不可见且未购买 403、删除后访问、权限变更后已购买用户仍可访问。使用小文件测试 Range，避免集成测试构造 200MB 视频。
@@ -1505,7 +1509,7 @@ app:
 | 重复文件不上传 | 存在状态 `0/1` 的相同 HASH 返回 `409`，不新建记录，不保留暂存文件；并发上传同一内容也只有一个成功；状态 `2` 的失败记录重试时先归档删除再创建新记录 |
 | 上传成功立即返回 | 校验通过后返回 `200` 和 `fileId`、`fileStatus = 0`；异步收尾后列表状态变为 `1`；收尾失败可见 `2` |
 | 文件列表可查看上传状态 | `searchFile` 传入当前用户 `ownerId` 时返回自己名下仍存在的文件及 `fileStatus`；默认搜索不泄露他人未完成/私有文件 |
-| 只能删除自己的文件 | 所有者删除成功：先写 `tb_file_delete` 快照，再删除 `tb_file_info`、`tb_file_basic` 记录；他人返回 `403`；不存在/已删除返回 `404`；有交易/评论（含逻辑删除评论）/标签引用时返回 `409` |
+| 只能删除自己的文件 | 所有者删除成功：先写 `tb_file_delete` 快照，再删除 `tb_file_info`、`tb_file_basic` 记录；他人返回 `403`；不存在/已删除返回 `404`；有交易/标签/帖子（含逻辑删除帖子）引用时返回 `409` |
 | 删除后可重新上传 | 删除事务提交后相同内容可重新上传，不受旧 `file_hash` 影响；删除快照保留 `file_id`、`file_url`，可用于物理文件清理 |
 | 编辑文本、价格、权限，不编辑文件 | 仅更新 `tb_file_info` 的四个可编辑字段；文件内容、HASH、大小、存储路径、所有者不可修改；他人/未完成/失败文件不可编辑 |
 | 搜索无参数返回最近十个 | 无请求体/空对象返回当前用户可见且已完成的最近 10 个文件，`create_time DESC, file_id DESC` |
@@ -1520,7 +1524,7 @@ app:
 
 | # | 问题 | 当前设计 | 建议 |
 | --- | --- | --- | --- |
-| 1 | 文件被交易/评论/标签引用时能否删除 | 删除前检查三张引用表，存在引用返回 409（包括 `tb_comment_info` 中 `deleted = 0` 的逻辑删除评论）；不移除外键、不级联删除、不修改这些表 | 当前删除表只保存 `file_id`、`file_url` 快照，不承接交易/评论/标签历史；如果产品要求删除有引用的文件，需要由对应模块先确定归档/保留/级联策略，再调整外键和删除表结构 |
+| 1 | 文件被交易/标签/帖子引用时能否删除 | 删除前检查三张引用表（`tb_transaction_info`、`tb_file_tag`、`tb_post_file`），存在引用返回 409（包括 `tb_post_info` 已逻辑删除但 `tb_post_file` 关联行仍存在的帖子）；不移除外键、不级联删除、不修改这些表 | 当前删除表只保存 `file_id`、`file_url` 快照，不承接交易/标签/帖子关联历史；如果产品要求删除有引用的文件，需要由对应模块先确定归档/保留/级联策略，再调整外键和删除表结构 |
 | 2 | 删除快照的保留与物理清理 | `tb_file_delete` 记录保留；事务提交后根据快照 `file_url` 异步删除物理文件，失败可重试 | 当前字段为 `id`、`file_id`、`file_url`、`create_time`、`update_time`，没有物理清理状态；已可按 `create_time` 定期清理快照，如需跟踪清理结果需再增加状态字段并支持幂等重试 |
 | 3 | 好友关系方向与互斥性 | 暂按 `tb_user_friend` 任一方向存在记录即视为好友 | 好友模块实现前确认是单向关注还是双向好友；确认后统一 SQL 判定 |
 | 4 | 搜索是否需要总数和分页器 | 返回 `List`，无总数，默认 10 条、最大 50 条 | 如果前端需要页码和总数，扩展为包含 `total` 的分页响应 |

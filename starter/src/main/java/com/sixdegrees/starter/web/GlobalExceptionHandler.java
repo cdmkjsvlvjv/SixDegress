@@ -1,9 +1,14 @@
 package com.sixdegrees.starter.web;
 
 import com.sixdegrees.sdk.enums.ResultCode;
+import com.sixdegrees.sdk.exception.FileNotFoundException;
+import com.sixdegrees.sdk.exception.FileUploadConflictException;
 import com.sixdegrees.sdk.exception.ForbiddenException;
+import com.sixdegrees.sdk.exception.PostNotFoundException;
 import com.sixdegrees.sdk.exception.UserAlreadyExistsException;
 import com.sixdegrees.sdk.result.Result;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -20,6 +25,8 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
@@ -66,6 +73,47 @@ public class GlobalExceptionHandler {
         return Result.error(
                 ResultCode.FORBIDDEN,
                 exception.getMessage(),
+                Collections.<String, Object>emptyMap()
+        );
+    }
+
+    @ExceptionHandler(PostNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Result<Map<String, Object>> handlePostNotFound(PostNotFoundException exception) {
+        return Result.error(
+                ResultCode.NOT_FOUND,
+                exception.getMessage(),
+                Collections.<String, Object>emptyMap()
+        );
+    }
+
+    @ExceptionHandler(FileNotFoundException.class)
+    @ResponseStatus(HttpStatus.NOT_FOUND)
+    public Result<Map<String, Object>> handleFileNotFound(FileNotFoundException exception) {
+        return Result.error(
+                ResultCode.NOT_FOUND,
+                exception.getMessage(),
+                Collections.<String, Object>emptyMap()
+        );
+    }
+
+    @ExceptionHandler(FileUploadConflictException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Result<Map<String, Object>> handleFileUploadConflict(FileUploadConflictException exception) {
+        return Result.error(
+                ResultCode.CONFLICT,
+                exception.getMessage(),
+                Collections.<String, Object>emptyMap()
+        );
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    public Result<Map<String, Object>> handleInternalState(IllegalStateException exception) {
+        log.error("Unexpected server error", exception);
+        return Result.error(
+                ResultCode.INTERNAL_ERROR,
+                "操作失败，请稍后重试",
                 Collections.<String, Object>emptyMap()
         );
     }

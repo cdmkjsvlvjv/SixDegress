@@ -63,6 +63,9 @@ public class UserInfoController {
             @RequestParam("userId") Long userId,
             Principal principal
     ) {
+        if (image.getSize() > 5L * 1024L * 1024L) {
+            throw new IllegalArgumentException("头像图片大小不能超过 5MB");
+        }
         try {
             return Result.success(userInfoService.editUserProfile(
                     principal.getName(),

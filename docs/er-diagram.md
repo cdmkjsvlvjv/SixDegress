@@ -1,11 +1,11 @@
 # Six Degrees 数据库 ER 图
 
-本文档描述用户、文件、交易、评论、标签五个模块的实体关系。
+本文档描述用户、文件、交易、帖子、评论、标签六个模块的实体关系。
 
 - 初始化 SQL：[database-init.sql](database-init.sql)
 - 数据库：MySQL 8.x
 - 数据库名：`six_degress`
-- 图示范围：初始化 SQL 中的 11 张表
+- 图示范围：初始化 SQL 中的 13 张表
 - 所有表均包含 `create_time`、`update_time` 时间字段
 
 ![Six Degrees 数据库 ER 图](er-diagram.png)
@@ -94,7 +94,7 @@ erDiagram
 
     tb_comment_info {
         BIGINT id PK "主键"
-        BIGINT file_id "文件ID"
+        BIGINT post_id "帖子ID"
         BIGINT commenter_user_id "评论人ID"
         TEXT comment "评论内容"
         TINYINT deleted "0删除 1未删除"
@@ -130,21 +130,42 @@ erDiagram
         DATETIME update_time "更新时间"
     }
 
+    tb_post_info {
+        BIGINT post_id PK "帖子ID"
+        BIGINT poster_id "发帖人ID"
+        VARCHAR description "帖子描述"
+        TINYINT deleted "0删除 1未删除"
+        DATETIME create_time "发帖时间（创建时间）"
+        DATETIME update_time "更新时间"
+    }
+
+    tb_post_file {
+        BIGINT id PK "主键"
+        BIGINT post_id "帖子ID"
+        BIGINT file_id "文件ID"
+        INT file_order "文件顺序（从1开始）"
+        DATETIME create_time "创建时间"
+        DATETIME update_time "更新时间"
+    }
+
     tb_user_login ||--o| tb_user_info : "user_id"
     tb_user_login ||--o{ tb_user_friend : "user_id"
     tb_user_login ||--o{ tb_user_friend : "friend_id"
     tb_user_login ||--o{ tb_file_info : "owner_id"
     tb_user_login ||--o{ tb_comment_info : "commenter_user_id"
     tb_user_login ||--o{ tb_reply_info : "reply_user_id"
+    tb_user_login ||--o{ tb_post_info : "poster_id"
 
     tb_file_basic ||--o| tb_file_info : "file_id"
     tb_file_basic ||--o{ tb_transaction_info : "file_id"
-    tb_file_basic ||--o{ tb_comment_info : "file_id"
     tb_file_basic ||--o{ tb_file_tag : "file_id"
+    tb_file_basic ||--o{ tb_post_file : "file_id"
 
     tb_tag_info ||--o{ tb_file_tag : "tag_id"
     tb_comment_info ||--o{ tb_reply_info : "comment_id"
     tb_reply_info |o--o{ tb_reply_info : "replied_id"
+    tb_post_info ||--o{ tb_post_file : "post_id"
+    tb_post_info ||--o{ tb_comment_info : "post_id"
 ```
 
 ## 关系说明
@@ -157,13 +178,16 @@ erDiagram
 | `tb_user_login` | `tb_file_info` | `id` → `owner_id` | 1 : 0..* | 文件所有者 |
 | `tb_user_login` | `tb_comment_info` | `id` → `commenter_user_id` | 1 : 0..* | 评论人 |
 | `tb_user_login` | `tb_reply_info` | `id` → `reply_user_id` | 1 : 0..* | 回复人 |
+| `tb_user_login` | `tb_post_info` | `id` → `poster_id` | 1 : 0..* | 帖子发帖人 |
 | `tb_file_basic` | `tb_file_info` | `file_id` → `file_id` | 1 : 0..1 | 文件基础信息与文件详细信息一对一 |
 | `tb_file_basic` | `tb_transaction_info` | `file_id` → `file_id` | 1 : 0..* | 文件产生的交易账单 |
-| `tb_file_basic` | `tb_comment_info` | `file_id` → `file_id` | 1 : 0..* | 文件的评论 |
 | `tb_file_basic` | `tb_file_tag` | `file_id` → `file_id` | 1 : 0..* | 文件标签关联 |
+| `tb_file_basic` | `tb_post_file` | `file_id` → `file_id` | 1 : 0..* | 文件被帖子引用；同一文件可出现在多个帖子中 |
 | `tb_tag_info` | `tb_file_tag` | `tag_id` → `tag_id` | 1 : 0..* | 标签被文件引用 |
 | `tb_comment_info` | `tb_reply_info` | `id` → `comment_id` | 1 : 0..* | 评论下的回复 |
 | `tb_reply_info` | `tb_reply_info` | `reply_id` → `replied_id` | 0..1 : 0..* | 回复可以引用另一条回复，形成回复树 |
+| `tb_post_info` | `tb_post_file` | `post_id` → `post_id` | 1 : 0..* | 帖子关联的文件；同一帖子内文件按 `file_order` 排序 |
+| `tb_post_info` | `tb_comment_info` | `post_id` → `post_id` | 1 : 0..* | 帖子下的顶层评论；回复仍通过 `comment_id` 归属评论 |
 
 ### 无外键的文件删除快照表
 
@@ -173,6 +197,13 @@ erDiagram
 - 因为原文件记录随后不存在，`tb_file_delete.file_id` 不设置指向 `tb_file_basic` 的外键；
 - `file_id` 上的唯一索引 `uk_tb_file_delete_file_id` 用于防止同一文件重复写入删除快照；
 - 删除快照保存的是删除瞬间的数据，不是数据库外键关系；文件记录被删除后，`tb_file_delete` 记录仍然保留。
+
+### 逻辑删除的帖子表与文件引用
+
+- `tb_post_info` 采用逻辑删除：`deleted` 的 `0-删除、1-未删除` 语义与用户、评论、标签表一致，默认值为 `1`。
+- 删除帖子只把 `tb_post_info.deleted` 更新为 `0`，不物理删除帖子行；`tb_post_file` 中的关联行和 `tb_comment_info`/`tb_reply_info` 中的评论记录也保留。
+- `tb_post_file.file_id` 通过外键引用 `tb_file_basic.file_id`。文件删除前检查引用时包含 `tb_post_file`，因此即使对应帖子已经逻辑删除，关联行仍会阻止文件被物理删除。
+- 帖子与文件是多对多关系：`tb_post_file` 对 `(post_id, file_id)` 建唯一索引，保证同一帖子中同一文件只出现一次；`file_id` 只建普通索引，因此同一文件可以出现在多个帖子中。
 
 ## 建表时的类型和处理说明
 
@@ -200,10 +231,15 @@ erDiagram
 | 文件标签的联合索引 | 两个普通索引 | `UNIQUE (file_id, tag_id)` + 单独 `tag_id` 索引 | 防止同一文件重复绑定同一标签，并保证外键查询性能 |
 | 用户信息、文件信息的关联字段 | 外键 | 外键 + 唯一索引 | 明确为 1 : 0..1 关系，防止一个登录账号对应多条用户信息 |
 | 文件删除快照表 | 后续新增 | 独立表 `tb_file_delete`，`file_id` 唯一，不建指向 `tb_file_basic` 的外键 | 保存被删除文件的 `file_id`、`file_url` 快照；原文件记录随后被物理删除，不能再用外键引用 |
+| 帖子时间与逻辑删除 | 后续新增 | `tb_post_info` 用 `create_time` 表示发帖时间，增加 `deleted`（`0-删除、1-未删除`，默认 `1`） | 沿用所有表的时间字段约定和现有逻辑删除语义；帖子逻辑删除不物理删除记录 |
+| 帖子与文件关联 | 后续新增 | 独立表 `tb_post_file`，自增 `id` 主键，`UNIQUE (post_id, file_id)`、`UNIQUE (post_id, file_order)`，`file_id` 建普通索引 | 支持同一文件出现在多个帖子中，保证同一帖子内文件不重复、顺序唯一，并满足外键查询性能 |
+| 文件顺序 | 后续新增 | `file_order INT UNSIGNED NOT NULL`，同一帖子内从 1 开始编号 | 顺序无默认值，由业务方显式写入；升序展示 |
+| 评论归属 | 后续修改 | `tb_comment_info.file_id` 改为 `post_id`，外键改为引用 `tb_post_info.post_id` | 评论挂在帖子下，不再直接引用文件；回复仍通过 `comment_id` 归属评论 |
+| 帖子描述 | 新需求 | `tb_post_info.description VARCHAR(512) NULL` | 接口层去除首尾空白后最多 512 个字符；未提供时保存为空字符串 |
 
 ## 时间字段约定
 
-所有 11 张表均包含以下时间字段：
+所有 13 张表均包含以下时间字段：
 
 ```sql
 create_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
@@ -234,6 +270,8 @@ update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
 - 所有软删除更新语句
 - 前端对删除状态的解释
 
+新增的 `tb_post_info.deleted` 沿用同一语义：默认值为 `1`（未删除），逻辑删除时更新为 `0`；`tb_post_info` 记录不物理删除，其 `tb_post_file` 关联行也保留。
+
 ## 需要确认的设计问题
 
 1. **交易账单缺少用户维度**
@@ -249,8 +287,13 @@ update_time DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
    - 当前好友表按“用户 → 好友”的方向保存一条关系，未强制双向同时存在。
    - 如果好友关系应当是双向的，需要在业务层同时维护两个方向，或调整为单独的好友关系模型。
 
+4. **帖子内容字段**
+   - 当前 `tb_post_info` 已包含帖子描述 `description`，但仍没有标题、长正文、审核状态等字段。
+   - 如果帖子需要标题或更长的正文内容，应补充相应字段或关联独立的内容表，并同步更新 ER 图和设计文档。
+
 ## 当前项目中的使用位置
 
 - 本 SQL 文件：[docs/database-init.sql](database-init.sql)
-- 当前 Java 运行代码只接入了 `tb_user_login`，`starter/src/main/resources/schema.sql` 目前只初始化该表。
-- 本次新表尚未接入 Java 实体、Mapper、Service 和 Controller，运行项目前需要先执行本初始化脚本。
+- 当前 Java 运行代码已接入用户表、用户资料表；`starter/src/main/resources/schema.sql` 仍初始化用户、文件及帖子相关表结构。
+- `tb_post_info`、`tb_post_file`、`tb_file_basic`、`tb_file_info` 的实体、Mapper、Repository 仍保留；帖子 Service 层和 Controller 已移除；评论、交易、标签等模块尚未接入。
+- 运行项目前需要保证数据库中存在所需表结构；如果继续使用保留的帖子、文件数据层，已有旧库可通过 [design/post-design.md](../design/post-design.md) 第 5 节的 `ALTER TABLE` 语句补充 `description` 字段。

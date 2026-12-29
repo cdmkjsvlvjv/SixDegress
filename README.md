@@ -8,15 +8,13 @@ starter ──▶ web ──▶ service ──▶ repository ──▶ mapper �
                └──────────┴──▶ sdk
 ```
 
-当前项目围绕 `tb_user_login` 实现用户注册、登录和当前登录用户查询：
+当前项目已实现用户认证和用户资料模块：
 
-- `entity` 只保留实体类 `UserLogin`
-- `mapper` 通过 MyBatis-Plus `BaseMapper` 访问 `tb_user_login`
-- `repository` 封装对 Mapper 的操作，提供 Repository 接口和实现类
-- `sdk` 提供 DTO、请求/响应模型、服务接口、统一响应 `Result<T>` 和异常
-- `service` 实现用户注册、用户查询和 Spring Security `UserDetailsService`
-- `web` 只保留 `AuthController`
-- `starter` 负责启动、MySQL、Spring Security、JWT 和全局异常处理
+- 认证：用户注册、登录、当前登录用户查询和修改密码
+- 用户资料：查询和编辑用户资料、上传头像
+- 帖子、文件相关实体、Mapper、Repository、SDK 模型、数据库表结构和设计文档仍保留，但帖子 Service 层（`PostService`、`PostServiceImpl`、`FileStorageService`）和 Controller（`PostController`）已移除，当前没有帖子 HTTP 接口
+- `tb_comment_info`、`tb_reply_info`、交易、标签等表已有设计文档，但尚未接入 Java 业务代码
+- `entity`、`mapper`、`repository`、`sdk`、`service`、`web` 按项目分层访问数据库和对外提供接口
 - 所有登录用户权限相同，不区分管理员和普通用户
 - 已引入 Lombok 简化实体、DTO、请求对象和构造器注入代码
 
@@ -25,11 +23,11 @@ starter ──▶ web ──▶ service ──▶ repository ──▶ mapper �
 | 模块 | 职责 | 主要依赖 |
 | --- | --- | --- |
 | `starter` | 启动类、`application.yml`、`schema.sql`、Spring Security、JWT、全局异常处理、启动地址打印 | `web`、`sdk`、MySQL 驱动（测试使用 H2） |
-| `web` | REST Controller：`AuthController` | `service`、`sdk`、Spring Web/Validation |
-| `service` | `UserLoginServiceImpl`、`UserLoginDetailsService` | `repository`、`entity`、`sdk`、Spring Security Core/Crypto |
-| `repository` | Repository 接口与实现类：`UserLoginRepository`、`UserLoginRepositoryImpl` | `mapper`、`entity`、Spring Context |
-| `mapper` | `UserLoginMapper`，继承 MyBatis-Plus `BaseMapper<UserLogin>` | `entity`、MyBatis-Plus Boot Starter |
-| `entity` | 数据库实体 `UserLogin`，映射表 `tb_user_login` | `mybatis-plus-annotation` |
+| `web` | REST Controller：`AuthController`、`UserInfoController` | `service`、`sdk`、Spring Web/Validation |
+| `service` | `UserLoginServiceImpl`、`UserInfoServiceImpl`、`ImageStorageService`、`UserLoginDetailsService` | `repository`、`entity`、`sdk`、Spring Security Core/Crypto |
+| `repository` | Repository 接口与实现类：用户、用户资料，以及保留的帖子、帖子文件关联、文件基础信息、文件信息数据访问层 | `mapper`、`entity`、Spring Context |
+| `mapper` | `UserLoginMapper`、`UserInfoMapper`、`PostInfoMapper`、`PostFileMapper`、`FileBasicMapper`、`FileInfoMapper`，继承 MyBatis-Plus `BaseMapper` | `entity`、MyBatis-Plus Boot Starter |
+| `entity` | 数据库实体：用户、用户资料、帖子、帖子文件关联、文件基础信息、文件信息 | `mybatis-plus-annotation` |
 | `sdk` | 服务接口、DTO、请求/响应模型、异常、`Result<T>`、`ResultCode` | 无内部模块依赖 |
 
 > `BaseMapper` 与 `LambdaQueryWrapper` 属于 **MyBatis-Plus**，不是原生 MyBatis 自带能力。本项目通过 `mybatis-plus-boot-starter` 3.5.7 使用这些能力。
@@ -49,7 +47,7 @@ starter ──▶ web ──▶ service ──▶ repository ──▶ mapper �
 - `UserLoginRepositoryImpl` 使用 `Wrappers.lambdaQuery()` 按 `user_id` 和 `deleted` 构造查询条件
 - 启动类上的 `@MapperScan("com.sixdegrees.mapper")` 负责扫描 Mapper 接口
 
-`starter/src/main/resources/schema.sql` 会在应用启动时初始化 `tb_user_login` 表：
+`starter/src/main/resources/schema.sql` 会初始化用户、文件及帖子相关表结构（其中文件、帖子部分当前保留数据层与表结构）；其中 `tb_user_login` 的结构如下：
 
 ```sql
 CREATE TABLE IF NOT EXISTS tb_user_login (
@@ -66,7 +64,7 @@ CREATE TABLE IF NOT EXISTS tb_user_login (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 ```
 
-完整 10 张新表的初始化脚本位于 [docs/database-init.sql](docs/database-init.sql)，实体关系图位于 [docs/er-diagram.md](docs/er-diagram.md)。目前 Java 代码只接入了 `tb_user_login`，其余表尚未生成实体和接口。
+完整 13 张表的初始化脚本位于 [docs/database-init.sql](docs/database-init.sql)，实体关系图位于 [docs/er-diagram.md](docs/er-diagram.md)。当前业务 Service/Controller 只实现用户认证和用户资料；帖子、文件相关的实体、Mapper、Repository 仍保留，帖子的 Service 层和 Controller 已移除；评论、交易、标签等表尚未接入业务代码。
 
 ## 认证设计
 
@@ -310,7 +308,7 @@ GRANT ALL PRIVILEGES ON six_degress.* TO 'sixdegrees'@'127.0.0.1';
 FLUSH PRIVILEGES;
 ```
 
-应用启动时自动执行 `schema.sql` 创建 `tb_user_login`。该表已存在时不会重复创建。
+应用启动时自动执行 `schema.sql` 创建用户、文件和帖子相关表结构；表已存在时不会重复创建。如果数据库已经按旧版脚本创建了 `tb_post_info`，需要先执行 `ALTER TABLE tb_post_info ADD COLUMN description VARCHAR(512) NULL COMMENT '帖子描述' AFTER poster_id;` 补充描述列。
 
 可以通过环境变量覆盖连接：
 
@@ -350,6 +348,9 @@ app:
 | `MYSQL_URL` | JDBC 连接地址 |
 | `MYSQL_USERNAME` | 数据库用户名 |
 | `MYSQL_PASSWORD` | 数据库密码 |
+| `APP_UPLOAD_DIR` | 头像等公开上传文件的保存目录，默认 `uploads` |
+| `APP_FILE_STORAGE_DIR` | 帖子附件等私有文件的保存目录，默认 `file-data` |
+| `APP_FILE_MAX_SIZE` | 单个附件文件大小上限（字节），默认 `209715200`（200MB） |
 
 ## 目录结构
 
@@ -357,61 +358,36 @@ app:
 SixDegress/
 ├─ pom.xml
 ├─ mvnw / mvnw.cmd
-├─ entity/
-│  └─ src/main/java/com/sixdegrees/entity/
-│     └─ UserLogin.java
-├─ mapper/
-│  └─ src/main/java/com/sixdegrees/mapper/
-│     └─ UserLoginMapper.java
-├─ repository/
-│  └─ src/main/java/com/sixdegrees/repository/
-│     ├─ UserLoginRepository.java
-│     └─ impl/
-│        └─ UserLoginRepositoryImpl.java
-├─ sdk/
-│  └─ src/main/java/com/sixdegrees/sdk/
-│     ├─ dto/
-│     │  └─ UserLoginDto.java
-│     ├─ enums/
-│     │  └─ ResultCode.java
-│     ├─ exception/
-│     │  └─ UserAlreadyExistsException.java
-│     ├─ request/
-│     │  ├─ LoginRequest.java
-│     │  └─ RegisterRequest.java
-│     ├─ response/
-│     │  └─ LoginResponse.java
-│     ├─ result/
-│     │  └─ Result.java
-│     └─ service/
-│        ├─ AuthService.java
-│        └─ UserLoginService.java
-├─ service/
-│  └─ src/main/java/com/sixdegrees/service/
-│     ├─ UserLoginServiceImpl.java
-│     └─ security/UserLoginDetailsService.java
-├─ web/
-│  └─ src/main/java/com/sixdegrees/web/controller/
-│     └─ AuthController.java
+├─ entity/src/main/java/com/sixdegrees/entity/
+│  ├─ UserLogin.java、UserInfo.java、PostInfo.java、PostFile.java
+│  ├─ FileBasic.java、FileInfo.java
+│  └─ enums/UserGender.java
+├─ mapper/src/main/java/com/sixdegrees/mapper/
+│  ├─ UserLoginMapper.java、UserInfoMapper.java
+│  ├─ PostInfoMapper.java、PostFileMapper.java
+│  └─ FileBasicMapper.java、FileInfoMapper.java
+├─ repository/src/main/java/com/sixdegrees/repository/
+│  ├─ 用户、用户资料、帖子、帖子文件、文件相关 Repository 接口
+│  └─ impl/ 对应实现类
+├─ sdk/src/main/java/com/sixdegrees/sdk/
+│  ├─ dto/、request/、response/、exception/、enums/
+│  ├─ result/Result.java
+│  └─ service/ 服务接口
+├─ service/src/main/java/com/sixdegrees/service/
+│  ├─ UserLoginServiceImpl.java、UserInfoServiceImpl.java
+│  ├─ security/UserLoginDetailsService.java
+│  └─ storage/ImageStorageService.java
+├─ web/src/main/java/com/sixdegrees/web/controller/
+│  └─ AuthController.java、UserInfoController.java
 └─ starter/
    ├─ src/main/java/com/sixdegrees/
    │  ├─ SixDegreesApplication.java
-   │  └─ starter/
-   │     ├─ config/
-   │     │  ├─ JwtProperties.java
-   │     │  └─ StartupInfoPrinter.java
-   │     ├─ security/
-   │     │  ├─ AuthServiceImpl.java
-   │     │  ├─ JwtService.java
-   │     │  ├─ RestAccessDeniedHandler.java
-   │     │  ├─ RestAuthenticationEntryPoint.java
-   │     │  └─ SecurityConfig.java
-   │     └─ web/GlobalExceptionHandler.java
+   │  └─ starter/（config、security、web）
    ├─ src/main/resources/
    │  ├─ application.yml
    │  └─ schema.sql
    └─ src/test/
-      ├─ java/com/sixdegrees/UserLoginApiIntegrationTest.java
+      ├─ java/com/sixdegrees/（认证、用户资料集成测试）
       └─ resources/
          ├─ application-test.yml
          └─ schema-test.sql
@@ -428,11 +404,9 @@ SixDegress/
 - `service` 模块（8 个单元测试）
   - `UserLoginServiceTest`：注册、密码加密、重复用户、参数校验、用户查询
   - `UserLoginDetailsServiceTest`：未分配角色的用户映射和不存在用户处理
-- `starter` 模块（3 个集成测试）：`UserLoginApiIntegrationTest`
-  - 未认证请求和非法 Token 返回 `401`
-  - 注册 / 登录 / `/api/auth/me`
-  - 重复注册返回 `409`
-  - 非法注册参数返回 `400`
+- `starter` 模块（8 个集成测试）
+  - `UserLoginApiIntegrationTest`：注册 / 登录、JWT 保护、错误码
+  - `UserInfoApiIntegrationTest`：用户资料、头像上传、修改密码
 - 集成测试启用 `test` profile，使用 H2 内存数据库和 `schema-test.sql`
 
 ## 文档
@@ -444,6 +418,7 @@ SixDegress/
 - 文件系统设计文档：[design/file-system-design.md](design/file-system-design.md)
 - 交易系统设计文档：[design/transaction-design.md](design/transaction-design.md)
 - 评论系统设计文档：[design/comment-design.md](design/comment-design.md)
+- 帖子系统设计文档：[design/post-design.md](design/post-design.md)
 
 ## 安全与生产建议
 
@@ -451,4 +426,4 @@ SixDegress/
 - 不要使用仓库中的本地数据库默认密码
 - 使用 HTTPS；如有跨域前端，按实际域名配置 CORS 白名单
 - 当前 JWT 没有刷新、撤销或主动注销机制
-- 当前版本未实现用户资料、文件、交易、评论和标签业务接口，相关表结构已在 docs 中定义
+- 当前只实现认证和用户资料业务接口；帖子相关的数据库结构、实体、Mapper、Repository、SDK 模型和设计文档仍保留，但帖子 Service 层与 Controller 已移除；交易、评论、标签、文件等业务接口尚未实现
